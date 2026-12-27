@@ -105,10 +105,10 @@ export default function PrivacyPage() {
           <p>
             Privacy questions:{" "}
             <a
-              href="mailto:iamstarr337@gmail.com"
+              href="mailto:support@trooperping.com"
               className="text-sky-400 hover:underline"
             >
-              iamstarr337@gmail.com
+              support@trooperping.com
             </a>
             .
           </p>
