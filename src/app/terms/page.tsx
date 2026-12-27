@@ -6,7 +6,7 @@ export const metadata = {
 
 export default function TermsPage() {
   return (
-    <main className="min-h-[100dvh] bg-zinc-950 text-zinc-100 px-4 py-8">
+    <main className="min-h-[100dvh] bg-[#0b0f17] text-zinc-100 px-4 py-8 pt-[calc(env(safe-area-inset-top,0px)+2rem)] pb-[calc(env(safe-area-inset-bottom,0px)+2rem)]">
       <div className="max-w-lg mx-auto">
         <Link
           href="/"

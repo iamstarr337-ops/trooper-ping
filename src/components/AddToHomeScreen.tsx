@@ -122,7 +122,7 @@ export default function AddToHomeScreen() {
       </div>
 
       {guideOpen && (
-        <div className="fixed inset-0 z-[70] flex items-end justify-center sm:items-center">
+        <div className="fixed inset-0 z-[70] flex items-end justify-center pb-[env(safe-area-inset-bottom,0px)] pt-[env(safe-area-inset-top,0px)] sm:items-center">
           <button
             type="button"
             aria-label="Close add to Home Screen guide"
