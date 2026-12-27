@@ -3,30 +3,66 @@
 @tailwind utilities;
 
 :root {
-  --background: #09090b;
+  --background: #0b0f17;
   --foreground: #fafafa;
+  --tp-safe-top: env(safe-area-inset-top, 0px);
+  --tp-safe-bottom: env(safe-area-inset-bottom, 0px);
+  --tp-safe-left: env(safe-area-inset-left, 0px);
+  --tp-safe-right: env(safe-area-inset-right, 0px);
 }
 
 html,
 body {
   height: 100%;
+  width: 100%;
   margin: 0;
   padding: 0;
-  background: var(--background);
+  background: #0b0f17;
   color: var(--foreground);
   overscroll-behavior: none;
 }
 
+/* Full-screen map shell only — legal pages stay scrollable. */
+.tp-map-shell {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+  background: #0b0f17;
+}
+
+.tp-safe-top-stack {
+  padding-top: calc(var(--tp-safe-top) + 8px);
+  padding-left: var(--tp-safe-left);
+  padding-right: var(--tp-safe-right);
+}
+
+.tp-safe-bottom-stack {
+  padding-bottom: calc(var(--tp-safe-bottom) + 10px);
+  padding-left: max(1rem, var(--tp-safe-left));
+  padding-right: max(1rem, var(--tp-safe-right));
+}
+
 /* Leaflet dark tweaks */
 .leaflet-container {
-  background: #0a0a0a;
+  background: #0b0f17;
   font-family: inherit;
+}
+
+/* Keep OSM credit above the bottom control stack and home indicator.
+   Leaflet's own stylesheet sets .leaflet-bottom { bottom: 0 }, so override it. */
+.leaflet-container .leaflet-bottom {
+  bottom: calc(var(--tp-safe-bottom) + 22.5rem) !important;
 }
 
 .leaflet-control-attribution {
   background: rgba(24, 24, 27, 0.85) !important;
   color: #a1a1aa !important;
   font-size: 10px !important;
+  margin: 0 8px 0 0 !important;
 }
 
 .leaflet-control-attribution a {

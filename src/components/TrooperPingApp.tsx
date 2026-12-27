@@ -486,90 +486,8 @@ export default function TrooperPingApp() {
   }
 
   return (
-    <div className="relative h-[100dvh] w-full overflow-hidden bg-zinc-950 text-zinc-100">
-      {/* Header */}
-      <header className="absolute top-0 inset-x-0 z-20 pointer-events-none">
-        <div className="pointer-events-auto mx-3 mt-3 flex items-center justify-between rounded-2xl bg-zinc-900/90 border border-zinc-700/80 backdrop-blur-md px-4 py-3 shadow-lg">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <img
-              src="/brand/logo.png"
-              alt=""
-              width={40}
-              height={40}
-              className="h-10 w-10 shrink-0 rounded-full object-cover ring-1 ring-amber-500/40"
-            />
-            <div className="min-w-0">
-              <h1 className="text-base font-extrabold tracking-tight leading-none">
-                Trooper<span className="text-sky-400">Ping</span>
-                {subscribed && (
-                  <span className="ml-1.5 text-[10px] font-bold uppercase tracking-wide text-amber-300 align-middle">
-                    Pro
-                  </span>
-                )}
-              </h1>
-              <p className="text-[10px] text-zinc-500 mt-0.5 truncate">
-                {status}
-              </p>
-            </div>
-          </div>
-          <div className="flex items-center gap-2 shrink-0">
-            {subscribed ? (
-              <button
-                type="button"
-                onClick={openBillingPortal}
-                className="text-[11px] text-zinc-300 hover:text-sky-300 border border-zinc-600 rounded-lg px-2 py-1"
-              >
-                Manage billing
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setPaywallOpen(true)}
-                className="text-[11px] font-bold text-zinc-950 bg-sky-400 hover:bg-sky-300 rounded-lg px-2.5 py-1"
-              >
-                Subscribe
-              </button>
-            )}
-            <Link
-              href="/privacy"
-              className="text-[11px] text-zinc-400 hover:text-sky-300 underline-offset-2 hover:underline"
-            >
-              Privacy
-            </Link>
-            <Link
-              href="/terms"
-              className="text-[11px] text-zinc-400 hover:text-sky-300 underline-offset-2 hover:underline"
-            >
-              Terms
-            </Link>
-          </div>
-        </div>
-      </header>
-
-      {/* Pricing banner for free users */}
-      {!subscribed && meLoaded && (
-        <div className="absolute top-[4.75rem] inset-x-0 z-20 px-3 pointer-events-none">
-          <button
-            type="button"
-            onClick={() => setPaywallOpen(true)}
-            className="pointer-events-auto w-full max-w-md mx-auto flex items-center justify-between gap-2 rounded-xl bg-gradient-to-r from-sky-600/95 to-indigo-600/95 border border-sky-400/40 px-3.5 py-2.5 shadow-lg text-left"
-          >
-            <div className="min-w-0">
-              <p className="text-xs font-bold text-white">
-                Demo map · Austin only
-              </p>
-              <p className="text-[10px] text-sky-100/90 truncate">
-                Subscribe for live nationwide feed &amp; reporting
-              </p>
-            </div>
-            <span className="shrink-0 text-xs font-extrabold bg-white text-sky-700 rounded-lg px-2.5 py-1.5">
-              $5.99/mo
-            </span>
-          </button>
-        </div>
-      )}
-
-      {/* Map */}
+    <div className="relative h-full w-full overflow-hidden bg-[#0b0f17] text-zinc-100">
+      {/* Map fills the true standalone viewport, including under the status bar. */}
       <div className="absolute inset-0">
         <MapView
           center={center}
@@ -583,8 +501,99 @@ export default function TrooperPingApp() {
         />
       </div>
 
+      {/* Top stack: header, demo banner, and toasts sit below the status bar / Dynamic Island. */}
+      <div className="tp-safe-top-stack absolute top-0 inset-x-0 z-20 flex flex-col gap-2 pointer-events-none">
+        <header className="pointer-events-none">
+          <div className="pointer-events-auto mx-3 flex items-center justify-between rounded-2xl bg-zinc-900/90 border border-zinc-700/80 backdrop-blur-md px-4 py-3 shadow-lg">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <img
+                src="/brand/logo.png"
+                alt=""
+                width={40}
+                height={40}
+                className="h-10 w-10 shrink-0 rounded-full object-cover ring-1 ring-amber-500/40"
+              />
+              <div className="min-w-0">
+                <h1 className="text-base font-extrabold tracking-tight leading-none">
+                  Trooper<span className="text-sky-400">Ping</span>
+                  {subscribed && (
+                    <span className="ml-1.5 text-[10px] font-bold uppercase tracking-wide text-amber-300 align-middle">
+                      Pro
+                    </span>
+                  )}
+                </h1>
+                <p className="text-[10px] text-zinc-500 mt-0.5 truncate">
+                  {status}
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              {subscribed ? (
+                <button
+                  type="button"
+                  onClick={openBillingPortal}
+                  className="text-[11px] text-zinc-300 hover:text-sky-300 border border-zinc-600 rounded-lg px-2 py-1"
+                >
+                  Manage billing
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setPaywallOpen(true)}
+                  className="text-[11px] font-bold text-zinc-950 bg-sky-400 hover:bg-sky-300 rounded-lg px-2.5 py-1"
+                >
+                  Subscribe
+                </button>
+              )}
+              <Link
+                href="/privacy"
+                className="text-[11px] text-zinc-400 hover:text-sky-300 underline-offset-2 hover:underline"
+              >
+                Privacy
+              </Link>
+              <Link
+                href="/terms"
+                className="text-[11px] text-zinc-400 hover:text-sky-300 underline-offset-2 hover:underline"
+              >
+                Terms
+              </Link>
+            </div>
+          </div>
+        </header>
+
+        {!subscribed && meLoaded && (
+          <div className="px-3 pointer-events-none">
+            <button
+              type="button"
+              onClick={() => setPaywallOpen(true)}
+              className="pointer-events-auto w-full max-w-md mx-auto flex items-center justify-between gap-2 rounded-xl bg-gradient-to-r from-sky-600/95 to-indigo-600/95 border border-sky-400/40 px-3.5 py-2.5 shadow-lg text-left"
+            >
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-white">
+                  Demo map · Austin only
+                </p>
+                <p className="text-[10px] text-sky-100/90 truncate">
+                  Subscribe for live nationwide feed &amp; reporting
+                </p>
+              </div>
+              <span className="shrink-0 text-xs font-extrabold bg-white text-sky-700 rounded-lg px-2.5 py-1.5">
+                $5.99/mo
+              </span>
+            </button>
+          </div>
+        )}
+
+        {toast && (
+          <div className="flex justify-center px-4 pointer-events-none">
+            <div className="rounded-full bg-zinc-100 text-zinc-900 text-sm font-medium px-4 py-2 shadow-xl">
+              {toast}
+            </div>
+          </div>
+        )}
+      </div>
+
       {/* Bottom controls */}
-      <div className="absolute bottom-0 inset-x-0 z-20 pb-[max(1rem,env(safe-area-inset-bottom))] px-4 pointer-events-none">
+      <div className="tp-safe-bottom-stack absolute bottom-0 inset-x-0 z-20 pointer-events-none">
         <div className="pointer-events-auto flex flex-col items-center gap-3 max-w-md mx-auto">
           <AddToHomeScreen />
           <div className="flex w-full items-center gap-2">
@@ -650,14 +659,6 @@ export default function TrooperPingApp() {
           </p>
         </div>
       </div>
-
-      {toast && (
-        <div className="absolute top-24 inset-x-0 z-30 flex justify-center px-4 pointer-events-none">
-          <div className="rounded-full bg-zinc-100 text-zinc-900 text-sm font-medium px-4 py-2 shadow-xl">
-            {toast}
-          </div>
-        </div>
-      )}
 
       <ReportSheet
         open={reportOpen}
