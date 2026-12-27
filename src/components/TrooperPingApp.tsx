@@ -8,6 +8,7 @@ import { estimateMph, type SpeedSample } from "@/lib/gpsSpeed";
 import ReportSheet from "./ReportSheet";
 import PaywallModal from "./PaywallModal";
 import Speedometer from "./Speedometer";
+import AddToHomeScreen from "./AddToHomeScreen";
 import type { Camera } from "@/lib/cameras/types";
 import {
   MID_SOUTH_OVERVIEW,
@@ -585,6 +586,7 @@ export default function TrooperPingApp() {
       {/* Bottom controls */}
       <div className="absolute bottom-0 inset-x-0 z-20 pb-[max(1rem,env(safe-area-inset-bottom))] px-4 pointer-events-none">
         <div className="pointer-events-auto flex flex-col items-center gap-3 max-w-md mx-auto">
+          <AddToHomeScreen />
           <div className="flex w-full items-center gap-2">
             <button
               type="button"

@@ -8,21 +8,33 @@ export default function manifest(): MetadataRoute.Manifest {
       "Crowdsourced live highway state-trooper / LEO sightings for US drivers.",
     start_url: "/",
     display: "standalone",
-    background_color: "#0B1B33",
-    theme_color: "#0B1B33",
+    background_color: "#0b0f17",
+    theme_color: "#0b0f17",
     orientation: "portrait-primary",
     icons: [
       {
-        src: "/icons/icon-192.png",
+        src: "/icon-192.png",
         sizes: "192x192",
         type: "image/png",
         purpose: "any",
       },
       {
-        src: "/icons/icon-512.png",
+        src: "/icon-192.png",
+        sizes: "192x192",
+        type: "image/png",
+        purpose: "maskable",
+      },
+      {
+        src: "/icon-512.png",
         sizes: "512x512",
         type: "image/png",
         purpose: "any",
+      },
+      {
+        src: "/icon-512.png",
+        sizes: "512x512",
+        type: "image/png",
+        purpose: "maskable",
       },
     ],
   };
