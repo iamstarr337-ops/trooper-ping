@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { Share, X } from "lucide-react";
 
 const DISMISS_KEY = "trooperping-a2hs-dismissed";
 
@@ -114,9 +115,9 @@ export default function AddToHomeScreen() {
             type="button"
             aria-label="Dismiss Add to Home Screen"
             onClick={dismiss}
-            className="flex h-6 w-6 items-center justify-center rounded-full text-sm leading-none text-zinc-400 hover:bg-zinc-800 hover:text-white"
+            className="flex h-6 w-6 items-center justify-center rounded-full text-zinc-400 hover:bg-zinc-800 hover:text-white"
           >
-            ×
+            <X size={14} strokeWidth={2} aria-hidden />
           </button>
         </div>
       </div>
@@ -159,10 +160,10 @@ export default function AddToHomeScreen() {
               <button
                 type="button"
                 onClick={() => setGuideOpen(false)}
-                className="px-2 text-xl leading-none text-zinc-400 hover:text-white"
+                className="flex h-8 w-8 items-center justify-center text-zinc-400 hover:text-white"
                 aria-label="Close"
               >
-                ×
+                <X size={20} strokeWidth={2} aria-hidden />
               </button>
             </div>
             <p className="mb-4 text-sm leading-relaxed text-zinc-400">
@@ -178,7 +179,7 @@ export default function AddToHomeScreen() {
                   Tap the <span className="font-bold text-white">Share</span>{" "}
                   button{" "}
                   <span className="inline-flex items-center rounded-md border border-zinc-600 bg-zinc-900 px-1.5 py-0.5 font-semibold text-sky-300">
-                    □↑
+                    <Share size={14} strokeWidth={2} aria-hidden />
                   </span>{" "}
                   at the bottom of Safari.
                 </p>

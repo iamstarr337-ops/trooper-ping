@@ -1,6 +1,7 @@
 "use client";
 
 import { CAMERA_STATE_COUNT } from "@/lib/cameras/types";
+import { Check, X } from "lucide-react";
 
 interface PaywallModalProps {
   open: boolean;
@@ -49,9 +50,10 @@ export default function PaywallModal({
           <button
             type="button"
             onClick={onClose}
-            className="text-zinc-400 hover:text-white text-xl leading-none px-2"
+            aria-label="Close"
+            className="flex h-8 w-8 items-center justify-center text-zinc-400 hover:text-white"
           >
-            ×
+            <X size={20} strokeWidth={2} aria-hidden />
           </button>
         </div>
 
@@ -68,10 +70,10 @@ export default function PaywallModal({
             </p>
             <ul className="mt-2 space-y-1.5 text-sm text-zinc-300">
               <li className="flex gap-2">
-                <span className="text-emerald-400">✓</span> Full map, places, compass &amp; speedometer
+                <Check size={16} strokeWidth={2} className="mt-0.5 shrink-0 text-emerald-400" aria-hidden /> Full map, places, compass &amp; speedometer
               </li>
               <li className="flex gap-2">
-                <span className="text-emerald-400">✓</span> {CAMERA_STATE_COUNT}-state DOT cameras &amp; reporting
+                <Check size={16} strokeWidth={2} className="mt-0.5 shrink-0 text-emerald-400" aria-hidden /> {CAMERA_STATE_COUNT}-state DOT cameras &amp; reporting
               </li>
             </ul>
           </div>
@@ -81,13 +83,13 @@ export default function PaywallModal({
             </p>
             <ul className="mt-2 space-y-1.5 text-sm text-zinc-200">
               <li className="flex gap-2">
-                <span className="text-sky-400">✓</span> Live trooper locations on the map
+                <Check size={16} strokeWidth={2} className="mt-0.5 shrink-0 text-sky-400" aria-hidden /> Live trooper locations on the map
               </li>
               <li className="flex gap-2">
-                <span className="text-sky-400">✓</span> Exact distances &amp; real-time alerts
+                <Check size={16} strokeWidth={2} className="mt-0.5 shrink-0 text-sky-400" aria-hidden /> Exact distances &amp; real-time alerts
               </li>
               <li className="flex gap-2">
-                <span className="text-sky-400">✓</span> Flag inaccurate pings
+                <Check size={16} strokeWidth={2} className="mt-0.5 shrink-0 text-sky-400" aria-hidden /> Flag inaccurate pings
               </li>
             </ul>
           </div>

@@ -3,6 +3,7 @@
 import { alertBadge, alertTitle } from "@/lib/types";
 import type { ProximityBanner } from "@/hooks/useProximityAlerts";
 import type { PingVote } from "@/lib/types";
+import { X } from "lucide-react";
 
 interface ProximityAlertCardProps {
   banner: ProximityBanner;
@@ -73,9 +74,9 @@ export default function ProximityAlertCard({
             type="button"
             onClick={() => onDismiss(banner.ping.id)}
             aria-label="Dismiss this alert for this drive"
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/10 text-lg leading-none text-white"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/10 text-white"
           >
-            ×
+            <X size={18} strokeWidth={2} aria-hidden />
           </button>
         </div>
 

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ArrowLeft } from "lucide-react";
 
 export const metadata = {
   title: "Privacy Policy — TrooperPing",
@@ -10,9 +11,10 @@ export default function PrivacyPage() {
       <div className="max-w-lg mx-auto">
         <Link
           href="/"
-          className="text-sky-400 text-sm hover:underline mb-6 inline-block"
+          className="text-sky-400 text-sm hover:underline mb-6 inline-flex items-center gap-1"
         >
-          ← Back to map
+          <ArrowLeft size={16} strokeWidth={2} aria-hidden />
+          Back to map
         </Link>
         <div className="flex items-center gap-3 mb-6">
           <img

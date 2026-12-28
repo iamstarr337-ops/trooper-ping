@@ -13,6 +13,15 @@ import { formatDistanceMiles } from "@/lib/places";
 import { distanceKm } from "@/lib/geo";
 import type { MapStyleId } from "@/lib/mapStyles";
 import AddToHomeScreen from "./AddToHomeScreen";
+import {
+  Camera as CameraIcon,
+  Map,
+  Shield,
+  Star,
+  Volume2,
+  VolumeX,
+  X,
+} from "lucide-react";
 
 export type CameraStateFilter = CameraState | "all";
 
@@ -124,17 +133,17 @@ export default function LayersSheet({
               type="button"
               onClick={onClose}
               aria-label="Close Layers"
-              className="flex h-9 w-9 items-center justify-center rounded-full bg-white/10 text-lg leading-none"
+              className="flex h-9 w-9 items-center justify-center rounded-full bg-white/10"
             >
-              ×
+              <X size={18} strokeWidth={2} aria-hidden />
             </button>
           </div>
 
           <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-3 pb-[calc(var(--tp-safe-bottom)+16px)]">
             <section className="rounded-[20px] border border-white/10 bg-black/20 p-3">
               <div className="flex items-start gap-3">
-                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-sky-400/20 text-lg">
-                  📷
+                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-sky-400/20 text-sky-200">
+                  <CameraIcon size={22} strokeWidth={2} aria-hidden />
                 </span>
                 <div className="min-w-0 flex-1">
                   <p className="text-sm font-extrabold">DOT Cameras</p>
@@ -238,8 +247,8 @@ export default function LayersSheet({
 
             <section className="rounded-[20px] border border-white/10 bg-black/20 p-3">
               <div className="mb-2 flex items-start gap-3">
-                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-emerald-400/20 text-lg">
-                  🗺️
+                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-emerald-400/20 text-emerald-200">
+                  <Map size={22} strokeWidth={2} aria-hidden />
                 </span>
                 <div>
                   <p className="text-sm font-extrabold">Map Style</p>
@@ -275,8 +284,12 @@ export default function LayersSheet({
 
             <section className="rounded-[20px] border border-white/10 bg-black/20 p-3">
               <div className="flex items-start gap-3">
-                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-amber-400/20 text-lg">
-                  {voiceEnabled ? "🔊" : "🔇"}
+                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-amber-400/20 text-amber-200">
+                  {voiceEnabled ? (
+                    <Volume2 size={22} strokeWidth={2} aria-hidden />
+                  ) : (
+                    <VolumeX size={22} strokeWidth={2} aria-hidden />
+                  )}
                 </span>
                 <div className="min-w-0 flex-1">
                   <p className="text-sm font-extrabold">Voice Alerts</p>
@@ -303,8 +316,8 @@ export default function LayersSheet({
 
             <section className="rounded-[20px] border border-white/10 bg-black/20 p-3">
               <div className="mb-2 flex items-start gap-3">
-                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-orange-400/20 text-lg">
-                  🛡️
+                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-orange-400/20 text-orange-200">
+                  <Shield size={22} strokeWidth={2} aria-hidden />
                 </span>
                 <div>
                   <p className="text-sm font-extrabold">Nearby Pings</p>
@@ -369,8 +382,8 @@ export default function LayersSheet({
 
             <section className="rounded-[20px] border border-white/10 bg-black/20 p-3">
               <div className="mb-2 flex items-start gap-3">
-                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-violet-400/20 text-lg">
-                  ⭐
+                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-violet-400/20 text-violet-200">
+                  <Star size={22} strokeWidth={2} aria-hidden />
                 </span>
                 <div>
                   <p className="text-sm font-extrabold">Pro / Account</p>

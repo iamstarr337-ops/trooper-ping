@@ -1,5 +1,7 @@
 "use client";
 
+import { X } from "lucide-react";
+
 interface GpsPromptCardProps {
   mode: "enable" | "blocked";
   onEnable?: () => void;
@@ -32,9 +34,9 @@ export default function GpsPromptCard({
           type="button"
           onClick={onDismiss}
           aria-label="Not now"
-          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-white/10 text-sm leading-none text-zinc-300"
+          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-white/10 text-zinc-300"
         >
-          ×
+          <X size={16} strokeWidth={2} aria-hidden />
         </button>
       </div>
     </div>

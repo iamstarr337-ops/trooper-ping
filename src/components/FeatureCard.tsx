@@ -5,6 +5,7 @@ import { pingFreshnessAt, pingTypeLabel, type Ping } from "@/lib/types";
 import type { PlaceResult } from "@/lib/places";
 import { formatDistanceMiles } from "@/lib/places";
 import CameraFeed from "./CameraFeed";
+import { X } from "lucide-react";
 
 function ageLabel(createdAt: string): string {
   const mins = Math.floor((Date.now() - new Date(createdAt).getTime()) / 60_000);
@@ -98,10 +99,10 @@ export default function FeatureCard({
           <button
             type="button"
             onClick={onClose}
-            className="flex h-8 min-h-[32px] w-8 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full bg-white/10 text-lg leading-none text-zinc-200"
+            className="flex h-8 min-h-[32px] w-8 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full bg-white/10 text-zinc-200"
             aria-label="Close"
           >
-            ×
+            <X size={18} strokeWidth={2} aria-hidden />
           </button>
         </div>
 

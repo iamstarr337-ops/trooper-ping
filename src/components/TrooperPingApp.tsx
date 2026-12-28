@@ -55,6 +55,7 @@ import {
 import type { PlaceResult } from "@/lib/places";
 import { distanceKm } from "@/lib/geo";
 import { useCompass } from "@/hooks/useCompass";
+import { Layers, LocateFixed } from "lucide-react";
 
 const MapView = dynamic(() => import("./MapView"), {
   ssr: false,
@@ -1194,16 +1195,7 @@ export default function TrooperPingApp() {
                 followUser ? "text-sky-300" : ""
               }`}
             >
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden>
-                <circle cx="12" cy="12" r="3.2" fill="currentColor" />
-                <path
-                  d="M12 3v3M12 18v3M3 12h3M18 12h3"
-                  stroke="currentColor"
-                  strokeWidth="1.8"
-                  strokeLinecap="round"
-                />
-                <circle cx="12" cy="12" r="7.5" stroke="currentColor" strokeWidth="1.8" />
-              </svg>
+              <LocateFixed size={18} strokeWidth={2} aria-hidden />
               <span className="mt-0.5 text-[10px] font-extrabold">Recenter</span>
             </button>
           </div>
@@ -1224,11 +1216,7 @@ export default function TrooperPingApp() {
                 marginLeft: "var(--tp-safe-left)",
               }}
             >
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden>
-                <path d="M12 3l9 5-9 5-9-5 9-5z" stroke="currentColor" strokeWidth="1.8" />
-                <path d="M3 12l9 5 9-5" stroke="currentColor" strokeWidth="1.8" />
-                <path d="M3 16l9 5 9-5" stroke="currentColor" strokeWidth="1.8" />
-              </svg>
+              <Layers size={16} strokeWidth={2} aria-hidden />
               Layers
               {showCameras && visibleCameras.length > 0 && (
                 <span className="rounded-full bg-sky-400 px-1.5 text-[10px] font-black text-zinc-950">
