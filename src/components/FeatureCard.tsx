@@ -37,7 +37,11 @@ export default function FeatureCard({
 
   return (
     <div className="pointer-events-none absolute inset-x-0 bottom-0 z-40 flex justify-center px-3 pb-[calc(var(--tp-sheet-collapsed)+var(--tp-safe-bottom)+8px)]">
-      <div className="tp-glass tp-feature-card pointer-events-auto w-full max-w-md rounded-[24px] p-4 shadow-2xl">
+      <div
+        className="tp-glass tp-feature-card pointer-events-auto w-full max-w-md rounded-[24px] p-4 shadow-2xl"
+        onPointerDown={(event) => event.stopPropagation()}
+        onTouchStart={(event) => event.stopPropagation()}
+      >
         <div className="mb-2 flex items-start justify-between gap-3">
           <div className="min-w-0">
             {ping && (
@@ -94,7 +98,7 @@ export default function FeatureCard({
           <button
             type="button"
             onClick={onClose}
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/10 text-lg leading-none text-zinc-200"
+            className="flex h-8 min-h-[32px] w-8 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full bg-white/10 text-lg leading-none text-zinc-200"
             aria-label="Close"
           >
             ×
@@ -113,7 +117,15 @@ export default function FeatureCard({
             Flag as inaccurate
           </button>
         )}
-        {camera && <CameraFeed key={camera.id} camera={camera} />}
+        {camera && (
+          <div
+            className="touch-manipulation"
+            onPointerDown={(event) => event.stopPropagation()}
+            onTouchStart={(event) => event.stopPropagation()}
+          >
+            <CameraFeed key={camera.id} camera={camera} />
+          </div>
+        )}
         {place && onDirections && (
           <button
             type="button"
