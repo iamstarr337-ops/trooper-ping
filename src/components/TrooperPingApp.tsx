@@ -1032,8 +1032,8 @@ export default function TrooperPingApp() {
       </div>
 
       {!navLive && !pinDrop && (
-        <div className="tp-safe-top-stack absolute top-0 inset-x-0 z-20 pointer-events-none">
-          <div className="px-3">
+        <div className="tp-safe-top-stack absolute top-0 left-0 right-0 z-20 pointer-events-none">
+          <div className="flex justify-center px-3">
             <button
               type="button"
               onClick={() => {
