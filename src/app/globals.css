@@ -9,6 +9,7 @@
   --tp-safe-bottom: env(safe-area-inset-bottom, 0px);
   --tp-safe-left: env(safe-area-inset-left, 0px);
   --tp-safe-right: env(safe-area-inset-right, 0px);
+  --tp-sheet-collapsed: 168px;
 }
 
 html,
@@ -46,35 +47,110 @@ body {
   padding-right: max(1rem, var(--tp-safe-right));
 }
 
-/* Leaflet dark tweaks */
-.leaflet-container {
-  background: #0b0f17;
-  font-family: inherit;
+.tp-glass {
+  background: rgba(16, 20, 28, 0.62);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  color: #f8fafc;
 }
 
-/* Keep OSM credit above the bottom control stack and home indicator.
-   Leaflet's own stylesheet sets .leaflet-bottom { bottom: 0 }, so override it. */
-.leaflet-container .leaflet-bottom {
-  bottom: calc(var(--tp-safe-bottom) + 22.5rem) !important;
+.tp-sheet-handle {
+  touch-action: none;
+  user-select: none;
 }
 
-.leaflet-control-attribution {
-  background: rgba(24, 24, 27, 0.85) !important;
-  color: #a1a1aa !important;
+.tp-feature-card {
+  background: rgba(12, 16, 24, 0.98);
+}
+
+.maplibregl-map,
+.maplibregl-canvas {
+  width: 100%;
+  height: 100%;
+}
+
+.maplibregl-ctrl-bottom-left,
+.maplibregl-ctrl-bottom-right {
+  bottom: calc(var(--tp-sheet-collapsed) + var(--tp-safe-bottom) + 8px) !important;
+  top: auto !important;
+}
+
+.maplibregl-ctrl-bottom-left {
+  left: auto !important;
+  right: 0 !important;
+}
+
+.maplibregl-ctrl-attrib {
+  background: rgba(16, 20, 28, 0.7) !important;
+  color: #cbd5e1 !important;
   font-size: 10px !important;
-  margin: 0 8px 0 0 !important;
 }
 
-.leaflet-control-attribution a {
+.maplibregl-ctrl-attrib a {
   color: #7dd3fc !important;
 }
 
-.leaflet-popup-content-wrapper {
-  border-radius: 12px;
+.tp-ping-marker {
+  width: 30px;
+  height: 30px;
+  cursor: pointer;
 }
 
-.leaflet-popup-content {
-  margin: 10px 12px;
+.tp-ping-marker-core {
+  width: 30px;
+  height: 30px;
+  border-radius: 999px;
+  border: 2px solid #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+}
+
+.tp-user-marker {
+  position: relative;
+  width: 22px;
+  height: 22px;
+}
+
+.tp-user-dot {
+  width: 18px;
+  height: 18px;
+  margin: 2px;
+  border-radius: 999px;
+  background: #38bdf8;
+  border: 3px solid #fff;
+  box-shadow: 0 0 0 6px rgba(56, 189, 248, 0.28);
+}
+
+.tp-user-cone {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 0;
+  height: 0;
+  border-left: 16px solid transparent;
+  border-right: 16px solid transparent;
+  border-bottom: 42px solid rgba(56, 189, 248, 0.38);
+  transform-origin: 50% 100%;
+  pointer-events: none;
+}
+
+.tp-place-marker {
+  width: 22px;
+  height: 30px;
+}
+
+.tp-place-pin {
+  width: 18px;
+  height: 18px;
+  margin: 0 auto;
+  border-radius: 999px 999px 999px 0;
+  transform: rotate(-45deg);
+  background: #10b981;
+  border: 2px solid #fff;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
 }
 
 /* Light demo tint — map stays readable (no blur) */

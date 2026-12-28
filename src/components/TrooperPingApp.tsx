@@ -1,20 +1,29 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useCallback, useEffect, useRef, useState } from "react";
-import Link from "next/link";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Ping, DEFAULT_RADIUS_KM } from "@/lib/types";
 import { estimateMph, type SpeedSample } from "@/lib/gpsSpeed";
 import ReportSheet from "./ReportSheet";
 import PaywallModal from "./PaywallModal";
 import Speedometer from "./Speedometer";
-import AddToHomeScreen from "./AddToHomeScreen";
+import FeatureCard from "./FeatureCard";
+import MapBottomSheet, { type SheetSnap } from "./MapBottomSheet";
 import type { Camera } from "@/lib/cameras/types";
 import {
   CAMERA_COVERAGE_OVERVIEW,
   isFarFromCameraStates,
 } from "@/lib/cameras/types";
 import type { CameraViewport } from "./MapView";
+import {
+  DEFAULT_MAP_STYLE,
+  readStoredMapStyle,
+  storeMapStyle,
+  type MapStyleId,
+} from "@/lib/mapStyles";
+import type { PlaceResult } from "@/lib/places";
+import { distanceKm } from "@/lib/geo";
+import { useCompass } from "@/hooks/useCompass";
 
 const MapView = dynamic(() => import("./MapView"), {
   ssr: false,
@@ -48,21 +57,45 @@ export default function TrooperPingApp() {
   const [locating, setLocating] = useState(false);
   const [speedMph, setSpeedMph] = useState<number | null>(null);
   const [speedAccuracyM, setSpeedAccuracyM] = useState<number | null>(null);
+  const [geoHeading, setGeoHeading] = useState<number | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [status, setStatus] = useState<string>("Finding nearby pings…");
   const [showCameras, setShowCameras] = useState(false);
   const [cameras, setCameras] = useState<Camera[]>([]);
   const [camerasLoading, setCamerasLoading] = useState(false);
   const [cameraCredits, setCameraCredits] = useState<string[]>([]);
+  const [mapStyle, setMapStyle] = useState<MapStyleId>(DEFAULT_MAP_STYLE);
+  const [layersOpen, setLayersOpen] = useState(false);
+  const [followUser, setFollowUser] = useState(false);
+  const [headingUp, setHeadingUp] = useState(false);
+  const [sheetSnap, setSheetSnap] = useState<SheetSnap>("collapsed");
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [selectedPing, setSelectedPing] = useState<Ping | null>(null);
+  const [selectedCamera, setSelectedCamera] = useState<Camera | null>(null);
+  const [selectedPlace, setSelectedPlace] = useState<PlaceResult | null>(null);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [searchResults, setSearchResults] = useState<PlaceResult[]>([]);
+  const [searchBusy, setSearchBusy] = useState(false);
   const camerasFlewRef = useRef(false);
   const cameraFetchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastCameraViewport = useRef<string>("");
   const showCamerasRef = useRef(false);
   showCamerasRef.current = showCameras;
 
+  const { heading, permission, requestPermission } = useCompass(geoHeading);
+
   const showToast = useCallback((msg: string) => {
     setToast(msg);
     setTimeout(() => setToast(null), 3200);
+  }, []);
+
+  useEffect(() => {
+    setMapStyle(readStoredMapStyle());
+  }, []);
+
+  const applyMapStyle = useCallback((next: MapStyleId) => {
+    setMapStyle(next);
+    storeMapStyle(next);
   }, []);
 
   const fetchCameras = useCallback(
@@ -204,6 +237,7 @@ export default function TrooperPingApp() {
         if (subscribed) {
           setCenter(p);
           setFlyTo({ ...p, zoom: 13 });
+          setFollowUser(true);
           fetchPings(p.lat, p.lng, true);
         } else {
           // Free users stay on Austin demo map
@@ -295,7 +329,6 @@ export default function TrooperPingApp() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [meLoaded, subscribed]);
 
-
   // Continuous GPS for speedometer (+ refresh user position)
   const lastSpeedSample = useRef<SpeedSample | null>(null);
   const smoothedMphRef = useRef<number | null>(null);
@@ -311,11 +344,19 @@ export default function TrooperPingApp() {
       longitude: number;
       speed: number | null;
       accuracy: number | null;
+      heading?: number | null;
       timestamp?: number;
     }) => {
       if (cancelled) return;
       const now = coords.timestamp || Date.now();
       setUserPos({ lat: coords.latitude, lng: coords.longitude });
+      if (
+        coords.heading != null &&
+        Number.isFinite(coords.heading) &&
+        coords.heading >= 0
+      ) {
+        setGeoHeading(coords.heading);
+      }
 
       const { mph, sample, source } = estimateMph({
         lat: coords.latitude,
@@ -357,6 +398,10 @@ export default function TrooperPingApp() {
                     ? null
                     : pos.coords.speed,
                 accuracy: pos.coords.accuracy ?? null,
+                heading:
+                  pos.coords.heading == null || Number.isNaN(pos.coords.heading)
+                    ? null
+                    : pos.coords.heading,
                 timestamp: pos.timestamp,
               });
             }
@@ -378,6 +423,10 @@ export default function TrooperPingApp() {
                 ? null
                 : pos.coords.speed,
             accuracy: pos.coords.accuracy ?? null,
+            heading:
+              pos.coords.heading == null || Number.isNaN(pos.coords.heading)
+                ? null
+                : pos.coords.heading,
             timestamp: pos.timestamp,
           });
         },
@@ -406,6 +455,35 @@ export default function TrooperPingApp() {
     };
   }, [meLoaded]);
 
+  useEffect(() => {
+    const q = searchQuery.trim();
+    if (q.length < 2) {
+      setSearchResults([]);
+      setSearchBusy(false);
+      return;
+    }
+    const origin = userPos || center;
+    const handle = setTimeout(() => {
+      setSearchBusy(true);
+      const params = new URLSearchParams({
+        q,
+        lat: String(origin.lat),
+        lng: String(origin.lng),
+      });
+      fetch(`/api/places/search?${params.toString()}`)
+        .then(async (res) => {
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) throw new Error("search failed");
+          setSearchResults((data.results || []) as PlaceResult[]);
+        })
+        .catch(() => {
+          setSearchResults([]);
+          showToast("Place search unavailable");
+        })
+        .finally(() => setSearchBusy(false));
+    }, 380);
+    return () => clearTimeout(handle);
+  }, [searchQuery, userPos, center, showToast]);
 
   async function startCheckout() {
     setCheckoutBusy(true);
@@ -505,6 +583,7 @@ export default function TrooperPingApp() {
         showToast("Flagged — thanks for keeping it honest");
         const c = userPos || center;
         fetchPings(c.lat, c.lng, true);
+        setSelectedPing(null);
       } else {
         showToast("Could not flag");
       }
@@ -526,81 +605,166 @@ export default function TrooperPingApp() {
     setReportOpen(true);
   }
 
+  async function onCompassTap() {
+    if (permission === "needed" || permission === "unknown") {
+      const ok = await requestPermission();
+      if (!ok && permission === "needed") {
+        showToast("Compass permission needed for live heading");
+      }
+    }
+    setHeadingUp((prev) => {
+      const next = !prev;
+      if (next) {
+        setFollowUser(true);
+        showToast("Heading-up follow on");
+      } else {
+        showToast("Map reset to north");
+      }
+      return next;
+    });
+  }
+
+  function flyToPing(ping: Ping) {
+    setSelectedPing(ping);
+    setSelectedCamera(null);
+    setSelectedPlace(null);
+    setFlyTo({ lat: ping.lat, lng: ping.lng, zoom: 14 });
+    setFollowUser(false);
+    setSheetSnap("collapsed");
+  }
+
+  function flyToCamera(camera: Camera) {
+    setSelectedCamera(camera);
+    setSelectedPing(null);
+    setSelectedPlace(null);
+    setFlyTo({ lat: camera.lat, lng: camera.lng, zoom: 14 });
+    setFollowUser(false);
+    setSheetSnap("collapsed");
+  }
+
+  function flyToPlace(place: PlaceResult) {
+    setSelectedPlace(place);
+    setSelectedPing(null);
+    setSelectedCamera(null);
+    setFlyTo({ lat: place.lat, lng: place.lng, zoom: 15 });
+    setFollowUser(false);
+    setSearchQuery("");
+    setSearchResults([]);
+    setSheetSnap("collapsed");
+  }
+
+  const origin = userPos || center;
+  const selectedDistance = useMemo(() => {
+    const target = selectedPing || selectedCamera || selectedPlace;
+    if (!target || !origin) return null;
+    return distanceKm(origin.lat, origin.lng, target.lat, target.lng);
+  }, [selectedPing, selectedCamera, selectedPlace, origin]);
+
+  const themeClass = mapStyle === "day" ? "tp-theme-day" : "tp-theme-night";
+  const needleRotation = heading == null ? 0 : heading;
+
   return (
-    <div className="relative h-full w-full overflow-hidden bg-[#0b0f17] text-zinc-100">
+    <div
+      className={`relative h-full w-full overflow-hidden bg-[#0b0f17] text-zinc-100 ${themeClass}`}
+    >
       {/* Map fills the true standalone viewport, including under the status bar. */}
       <div className="absolute inset-0">
         <MapView
           center={center}
           userPos={subscribed ? userPos : null}
           pings={pings}
-          onFlag={handleFlag}
           flyTo={flyTo}
           demo={demo || !subscribed}
           cameras={cameras}
           showCameras={showCameras}
           onCameraViewport={onCameraViewport}
+          mapStyle={mapStyle}
+          heading={heading}
+          followUser={followUser && subscribed}
+          headingUp={headingUp}
+          selectedPlace={selectedPlace}
+          onSelectPing={flyToPing}
+          onSelectCamera={flyToCamera}
+          onUserPan={() => {
+            setFollowUser(false);
+          }}
         />
       </div>
 
       {/* Top stack: header, demo banner, and toasts sit below the status bar / Dynamic Island. */}
       <div className="tp-safe-top-stack absolute top-0 inset-x-0 z-20 flex flex-col gap-2 pointer-events-none">
-        <header className="pointer-events-none">
-          <div className="pointer-events-auto mx-3 flex items-center justify-between rounded-2xl bg-zinc-900/90 border border-zinc-700/80 backdrop-blur-md px-4 py-3 shadow-lg">
-            <div className="flex items-center gap-2.5 min-w-0">
+        <header className="pointer-events-none px-3">
+          <div className="tp-glass pointer-events-auto flex items-center justify-between rounded-full px-2.5 py-1.5 shadow-lg">
+            <div className="flex min-w-0 items-center gap-2">
               <img
                 src="/brand/logo.png"
                 alt=""
-                width={40}
-                height={40}
-                className="h-10 w-10 shrink-0 rounded-full object-cover ring-1 ring-amber-500/40"
+                width={32}
+                height={32}
+                className="h-8 w-8 shrink-0 rounded-full object-cover ring-1 ring-amber-500/40"
               />
               <div className="min-w-0">
-                <h1 className="text-base font-extrabold tracking-tight leading-none">
+                <h1 className="text-sm font-extrabold tracking-tight leading-none">
                   Trooper<span className="text-sky-400">Ping</span>
-                  {subscribed && (
-                    <span className="ml-1.5 text-[10px] font-bold uppercase tracking-wide text-amber-300 align-middle">
-                      Pro
-                    </span>
-                  )}
                 </h1>
-                <p className="text-[10px] text-zinc-500 mt-0.5 truncate">
+                <p className="mt-0.5 truncate text-[10px] text-zinc-400">
                   {status}
                 </p>
               </div>
             </div>
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex items-center gap-1.5 shrink-0">
+              <span
+                className={`rounded-full px-2 py-1 text-[10px] font-bold uppercase tracking-wide ${
+                  subscribed
+                    ? "bg-amber-400/20 text-amber-200"
+                    : "bg-white/10 text-zinc-300"
+                }`}
+              >
+                {subscribed ? "Pro" : "Live"}
+              </span>
+              <button
+                type="button"
+                aria-label="Account and menu"
+                onClick={() => setMenuOpen((v) => !v)}
+                className="flex h-8 w-8 items-center justify-center rounded-full bg-white/10 text-sm font-bold"
+              >
+                ☰
+              </button>
+            </div>
+          </div>
+          {menuOpen && (
+            <div className="tp-glass pointer-events-auto mt-2 ml-auto w-52 rounded-2xl p-2 shadow-xl">
               {subscribed ? (
                 <button
                   type="button"
-                  onClick={openBillingPortal}
-                  className="text-[11px] text-zinc-300 hover:text-sky-300 border border-zinc-600 rounded-lg px-2 py-1"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    void openBillingPortal();
+                  }}
+                  className="block w-full rounded-xl px-3 py-2 text-left text-sm font-semibold"
                 >
                   Manage billing
                 </button>
               ) : (
                 <button
                   type="button"
-                  onClick={() => setPaywallOpen(true)}
-                  className="text-[11px] font-bold text-zinc-950 bg-sky-400 hover:bg-sky-300 rounded-lg px-2.5 py-1"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    setPaywallOpen(true);
+                  }}
+                  className="block w-full rounded-xl px-3 py-2 text-left text-sm font-semibold"
                 >
-                  Subscribe
+                  Subscribe — $5.99/mo
                 </button>
               )}
-              <Link
-                href="/privacy"
-                className="text-[11px] text-zinc-400 hover:text-sky-300 underline-offset-2 hover:underline"
-              >
+              <a href="/privacy" className="block rounded-xl px-3 py-2 text-sm">
                 Privacy
-              </Link>
-              <Link
-                href="/terms"
-                className="text-[11px] text-zinc-400 hover:text-sky-300 underline-offset-2 hover:underline"
-              >
+              </a>
+              <a href="/terms" className="block rounded-xl px-3 py-2 text-sm">
                 Terms
-              </Link>
+              </a>
             </div>
-          </div>
+          )}
         </header>
 
         {!subscribed && meLoaded && (
@@ -608,17 +772,17 @@ export default function TrooperPingApp() {
             <button
               type="button"
               onClick={() => setPaywallOpen(true)}
-              className="pointer-events-auto w-full max-w-md mx-auto flex items-center justify-between gap-2 rounded-xl bg-gradient-to-r from-sky-600/95 to-indigo-600/95 border border-sky-400/40 px-3.5 py-2.5 shadow-lg text-left"
+              className="pointer-events-auto mx-auto flex w-full max-w-md items-center justify-between gap-2 rounded-2xl border border-sky-400/30 bg-sky-600/80 px-3.5 py-2 text-left shadow-lg backdrop-blur-md"
             >
               <div className="min-w-0">
                 <p className="text-xs font-bold text-white">
                   Demo map · Austin only
                 </p>
-                <p className="text-[10px] text-sky-100/90 truncate">
+                <p className="truncate text-[10px] text-sky-100/90">
                   Subscribe for live nationwide feed &amp; reporting
                 </p>
               </div>
-              <span className="shrink-0 text-xs font-extrabold bg-white text-sky-700 rounded-lg px-2.5 py-1.5">
+              <span className="shrink-0 rounded-lg bg-white px-2.5 py-1.5 text-xs font-extrabold text-sky-700">
                 $5.99/mo
               </span>
             </button>
@@ -627,87 +791,178 @@ export default function TrooperPingApp() {
 
         {toast && (
           <div className="flex justify-center px-4 pointer-events-none">
-            <div className="rounded-full bg-zinc-100 text-zinc-900 text-sm font-medium px-4 py-2 shadow-xl">
+            <div className="rounded-full bg-zinc-100 px-4 py-2 text-sm font-medium text-zinc-900 shadow-xl">
               {toast}
             </div>
           </div>
         )}
       </div>
 
-      {/* Bottom controls */}
-      <div className="tp-safe-bottom-stack absolute bottom-0 inset-x-0 z-20 pointer-events-none">
-        <div className="pointer-events-auto flex flex-col items-center gap-3 max-w-md mx-auto">
-          <AddToHomeScreen />
-          <div className="flex w-full items-center gap-2">
+      {/* Right-edge floating controls */}
+      <div className="pointer-events-none absolute right-3 top-1/2 z-20 flex -translate-y-1/2 flex-col items-end gap-2 pr-[var(--tp-safe-right)]">
+        <div className="tp-glass pointer-events-auto flex flex-col overflow-visible rounded-full shadow-lg">
+          <button
+            type="button"
+            aria-label="Map style and layers"
+            onClick={() => setLayersOpen((v) => !v)}
+            className="relative flex h-11 w-11 items-center justify-center"
+          >
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden>
+              <path d="M12 3l9 5-9 5-9-5 9-5z" stroke="currentColor" strokeWidth="1.8" />
+              <path d="M3 12l9 5 9-5" stroke="currentColor" strokeWidth="1.8" />
+              <path d="M3 16l9 5 9-5" stroke="currentColor" strokeWidth="1.8" />
+            </svg>
+            {showCameras && cameras.length > 0 && (
+              <span className="absolute -right-1 -top-1 min-w-[18px] rounded-full bg-sky-400 px-1 text-[9px] font-black leading-4 text-zinc-950">
+                {cameras.length > 99 ? "99+" : cameras.length}
+              </span>
+            )}
+          </button>
+          <button
+            type="button"
+            aria-label="Recenter on GPS"
+            onClick={() => {
+              locate();
+              setFollowUser(true);
+            }}
+            disabled={locating}
+            className={`flex h-11 w-11 items-center justify-center border-t border-white/10 ${
+              followUser ? "text-sky-400" : ""
+            }`}
+          >
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden>
+              <circle cx="12" cy="12" r="3.2" fill="currentColor" />
+              <path
+                d="M12 3v3M12 18v3M3 12h3M18 12h3"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+              />
+              <circle cx="12" cy="12" r="7.5" stroke="currentColor" strokeWidth="1.8" />
+            </svg>
+          </button>
+        </div>
+
+        {layersOpen && (
+          <div className="tp-glass pointer-events-auto w-44 rounded-2xl p-2 shadow-xl">
+            {(
+              [
+                ["day", "Day"],
+                ["night", "Night"],
+                ["satellite", "Satellite"],
+              ] as const
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => applyMapStyle(id)}
+                className={`mb-1 block w-full rounded-xl px-3 py-2 text-left text-xs font-bold ${
+                  mapStyle === id ? "bg-white/15" : ""
+                }`}
+              >
+                {label}
+              </button>
+            ))}
             <button
               type="button"
-              onClick={toggleCameras}
-              disabled={camerasLoading}
-              aria-pressed={showCameras}
-              className={`flex-1 rounded-xl border py-2.5 text-xs font-semibold shadow-lg disabled:opacity-60 ${
-                showCameras
-                  ? "bg-slate-600/95 border-sky-400/50 text-sky-100"
-                  : "bg-zinc-900/95 border-zinc-600 text-zinc-200 hover:bg-zinc-800"
+              onClick={() => void toggleCameras()}
+              className={`mt-1 block w-full rounded-xl px-3 py-2 text-left text-xs font-bold ${
+                showCameras ? "bg-sky-500/20 text-sky-100" : ""
               }`}
             >
               {camerasLoading
                 ? "Loading cameras…"
                 : showCameras
-                  ? "Cameras on"
-                  : "Cameras"}
-            </button>
-            {showCameras && (
-              <button
-                type="button"
-                onClick={() => {
-                  const pos = userPos || center;
-                  if (isFarFromCameraStates(pos.lat, pos.lng)) {
-                    setCenter({
-                      lat: CAMERA_COVERAGE_OVERVIEW.lat,
-                      lng: CAMERA_COVERAGE_OVERVIEW.lng,
-                    });
-                    setFlyTo({ ...CAMERA_COVERAGE_OVERVIEW });
-                  } else {
-                    setCenter(pos);
-                    setFlyTo({ ...pos, zoom: 11 });
-                  }
-                  camerasFlewRef.current = true;
-                  lastCameraViewport.current = "";
-                }}
-                className="shrink-0 rounded-xl bg-zinc-900/95 border border-zinc-600 px-3 py-2.5 text-[11px] font-semibold text-zinc-300 hover:bg-zinc-800 shadow-lg"
-              >
-                Nearby cams
-              </button>
-            )}
-          </div>
-          {showCameras && cameraCredits.length > 0 && (
-            <p className="text-[9px] text-zinc-400 text-center px-2 py-1 leading-snug rounded-lg bg-zinc-950/80">
-              Feeds: {cameraCredits.join(" · ")} · as-is, not affiliated
-            </p>
-          )}
-          <div className="flex w-full items-end gap-3">
-            <Speedometer mph={speedMph} active={speedMph != null} accuracyM={speedAccuracyM} />
-            <button
-              type="button"
-              onClick={locate}
-              disabled={locating}
-              className="flex-1 rounded-2xl bg-zinc-900/95 border border-zinc-600 py-3.5 text-sm font-semibold shadow-lg hover:bg-zinc-800 disabled:opacity-60"
-            >
-              {locating ? "Locating…" : "📍 Locate me"}
+                  ? `DOT cameras on · ${cameras.length}`
+                  : "DOT cameras"}
             </button>
           </div>
-          <button
-            type="button"
-            onClick={openReport}
-            className="w-full rounded-2xl bg-gradient-to-b from-sky-400 to-sky-600 text-zinc-950 font-extrabold text-lg py-4 shadow-[0_8px_32px_rgba(14,165,233,0.45)] active:scale-[0.98] transition border border-sky-300/40"
+        )}
+
+        <button
+          type="button"
+          aria-label="Compass and heading"
+          onClick={() => void onCompassTap()}
+          className={`tp-glass pointer-events-auto relative flex h-12 w-12 items-center justify-center rounded-full shadow-lg ${
+            headingUp ? "ring-2 ring-sky-400/70" : ""
+          }`}
+        >
+          <span
+            className="absolute inset-1 rounded-full"
+            style={{ transform: `rotate(${-needleRotation}deg)` }}
           >
-            {subscribed ? "I see a trooper" : "Subscribe to report — $5.99/mo"}
-          </button>
-          <p className="text-[10px] text-zinc-500 text-center px-2">
-            Crowdsourced · fades after ~45m · obey the law · no unsafe driving
-          </p>
-        </div>
+            <span className="absolute left-1/2 top-1 h-2 w-0.5 -translate-x-1/2 rounded-full bg-red-400" />
+            <span className="absolute bottom-1 left-1/2 h-2 w-0.5 -translate-x-1/2 rounded-full bg-white/70" />
+          </span>
+          <span className="text-[10px] font-black">N</span>
+        </button>
       </div>
+
+      {/* Speedometer above the collapsed sheet */}
+      <div className="pointer-events-none absolute left-3 z-20 bottom-[calc(var(--tp-sheet-collapsed)+var(--tp-safe-bottom)+12px)] pl-[var(--tp-safe-left)]">
+        <Speedometer
+          mph={speedMph}
+          active={speedMph != null}
+          accuracyM={speedAccuracyM}
+        />
+      </div>
+
+      {!selectedPing && !selectedCamera && !selectedPlace && (
+      <MapBottomSheet
+        snap={sheetSnap}
+        onSnap={setSheetSnap}
+        status={status}
+        pingCount={pings.length}
+        cameraCount={cameras.length}
+        showCameras={showCameras}
+        camerasLoading={camerasLoading}
+        subscribed={subscribed}
+        pings={pings}
+        cameras={cameras}
+        origin={origin}
+        searchQuery={searchQuery}
+        onSearchQuery={setSearchQuery}
+        searchResults={searchResults}
+        searchBusy={searchBusy}
+        onPickPlace={flyToPlace}
+        onPickPing={flyToPing}
+        onPickCamera={flyToCamera}
+        onReport={openReport}
+        onToggleCameras={() => void toggleCameras()}
+        onNearbyCams={() => {
+          const pos = userPos || center;
+          if (isFarFromCameraStates(pos.lat, pos.lng)) {
+            setCenter({
+              lat: CAMERA_COVERAGE_OVERVIEW.lat,
+              lng: CAMERA_COVERAGE_OVERVIEW.lng,
+            });
+            setFlyTo({ ...CAMERA_COVERAGE_OVERVIEW });
+          } else {
+            setCenter(pos);
+            setFlyTo({ ...pos, zoom: 11 });
+          }
+          camerasFlewRef.current = true;
+          lastCameraViewport.current = "";
+        }}
+        onSubscribe={() => setPaywallOpen(true)}
+        onManageBilling={() => void openBillingPortal()}
+        cameraCredits={cameraCredits}
+      />
+      )}
+
+      <FeatureCard
+        ping={selectedPing}
+        camera={selectedCamera}
+        place={selectedPlace}
+        demo={demo || !subscribed}
+        distanceKm={selectedDistance}
+        onClose={() => {
+          setSelectedPing(null);
+          setSelectedCamera(null);
+          setSelectedPlace(null);
+        }}
+        onFlag={handleFlag}
+      />
 
       <ReportSheet
         open={reportOpen}

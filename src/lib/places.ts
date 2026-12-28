@@ -1,0 +1,79 @@
+import { distanceKm } from "@/lib/geo";
+
+export interface PlaceResult {
+  id: string;
+  name: string;
+  subtitle: string;
+  category: string;
+  lat: number;
+  lng: number;
+  distanceKm: number | null;
+}
+
+export function formatDistanceMiles(km: number | null | undefined): string {
+  if (km == null || !Number.isFinite(km)) return "";
+  const miles = km * 0.621371;
+  if (miles < 0.1) return `${Math.max(1, Math.round(miles * 5280))} ft`;
+  if (miles < 10) return `${miles.toFixed(1)} mi`;
+  return `${Math.round(miles)} mi`;
+}
+
+export function placeDistanceKm(
+  lat: number,
+  lng: number,
+  origin?: { lat: number; lng: number } | null
+): number | null {
+  if (!origin) return null;
+  return distanceKm(origin.lat, origin.lng, lat, lng);
+}
+
+const CATEGORY_LABELS: Record<string, string> = {
+  aeroway: "Airport",
+  aerodrome: "Airport",
+  airport: "Airport",
+  amenity: "Place",
+  fuel: "Gas station",
+  restaurant: "Restaurant",
+  fast_food: "Restaurant",
+  cafe: "Cafe",
+  hospital: "Hospital",
+  clinic: "Clinic",
+  pharmacy: "Pharmacy",
+  parking: "Parking",
+  toilets: "Restroom",
+  shelter: "Rest stop",
+  bus_station: "Transit",
+  charging_station: "EV charging",
+  highway: "Road",
+  motorway: "Highway",
+  rest_area: "Rest stop",
+  services: "Rest stop",
+  tourism: "Landmark",
+  attraction: "Landmark",
+  hotel: "Hotel",
+  motel: "Hotel",
+  park: "Park",
+  leisure: "Park",
+  shop: "Business",
+  building: "Building",
+  place: "Place",
+  city: "City",
+  town: "Town",
+  village: "Town",
+  hamlet: "Town",
+  administrative: "Area",
+};
+
+export function labelForCategory(
+  category?: string | null,
+  type?: string | null
+): string {
+  const keys = [type, category].filter(Boolean) as string[];
+  for (const key of keys) {
+    const label = CATEGORY_LABELS[key.toLowerCase()];
+    if (label) return label;
+  }
+  if (type) return type.replace(/_/g, " ");
+  if (category) return category.replace(/_/g, " ");
+  return "Place";
+}

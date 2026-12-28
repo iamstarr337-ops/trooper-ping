@@ -1,0 +1,121 @@
+"use client";
+
+import type { Camera } from "@/lib/cameras/types";
+import type { Ping } from "@/lib/types";
+import type { PlaceResult } from "@/lib/places";
+import { formatDistanceMiles } from "@/lib/places";
+import CameraFeed from "./CameraFeed";
+
+function ageLabel(createdAt: string): string {
+  const mins = Math.floor((Date.now() - new Date(createdAt).getTime()) / 60_000);
+  if (mins < 1) return "just now";
+  if (mins < 60) return `${mins}m ago`;
+  const hrs = Math.floor(mins / 60);
+  return `${hrs}h ${mins % 60}m ago`;
+}
+
+interface FeatureCardProps {
+  ping?: Ping | null;
+  camera?: Camera | null;
+  place?: PlaceResult | null;
+  demo?: boolean;
+  distanceKm?: number | null;
+  onClose: () => void;
+  onFlag?: (id: string) => void;
+}
+
+export default function FeatureCard({
+  ping,
+  camera,
+  place,
+  demo = false,
+  distanceKm,
+  onClose,
+  onFlag,
+}: FeatureCardProps) {
+  if (!ping && !camera && !place) return null;
+
+  return (
+    <div className="pointer-events-none absolute inset-x-0 bottom-0 z-40 flex justify-center px-3 pb-[calc(var(--tp-safe-bottom)+10px)]">
+      <div className="tp-glass tp-feature-card pointer-events-auto w-full max-w-md rounded-[24px] p-4 shadow-2xl">
+        <div className="mb-2 flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            {ping && (
+              <>
+                <p className="text-[11px] font-bold uppercase tracking-wider text-orange-300">
+                  Trooper ping
+                </p>
+                <h2 className="text-lg font-extrabold tracking-tight">
+                  {ping.type === "moving" ? "Moving" : "Parked / Posted"}
+                </h2>
+                <p className="text-xs text-zinc-400">
+                  {ageLabel(ping.createdAt)}
+                  {ping.anonymous ? " · anon" : ""}
+                  {demo ? " · demo" : ""}
+                  {distanceKm != null ? ` · ${formatDistanceMiles(distanceKm)}` : ""}
+                </p>
+              </>
+            )}
+            {camera && (
+              <>
+                <p className="text-[11px] font-bold uppercase tracking-wider text-sky-300">
+                  DOT camera
+                </p>
+                <h2 className="text-lg font-extrabold tracking-tight leading-snug">
+                  {camera.name}
+                </h2>
+                <p className="text-xs text-zinc-400">
+                  {camera.credit}
+                  {distanceKm != null ? ` · ${formatDistanceMiles(distanceKm)}` : ""}
+                </p>
+              </>
+            )}
+            {place && (
+              <>
+                <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-300">
+                  {place.category}
+                </p>
+                <h2 className="text-lg font-extrabold tracking-tight leading-snug">
+                  {place.name}
+                </h2>
+                <p className="text-xs text-zinc-400">
+                  {place.subtitle}
+                  {place.distanceKm != null
+                    ? ` · ${formatDistanceMiles(place.distanceKm)}`
+                    : ""}
+                </p>
+              </>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/10 text-lg leading-none text-zinc-200"
+            aria-label="Close"
+          >
+            ×
+          </button>
+        </div>
+
+        {ping?.note && (
+          <p className="mt-1 text-sm italic text-zinc-200">&ldquo;{ping.note}&rdquo;</p>
+        )}
+        {ping && !demo && onFlag && (
+          <button
+            type="button"
+            onClick={() => onFlag(ping.id)}
+            className="mt-3 w-full rounded-2xl border border-red-400/30 bg-red-500/10 py-2.5 text-sm font-semibold text-red-200"
+          >
+            Flag as inaccurate
+          </button>
+        )}
+        {camera && <CameraFeed camera={camera} />}
+        {place && (
+          <p className="mt-2 text-[11px] text-zinc-500">
+            Place data © OpenStreetMap contributors
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
