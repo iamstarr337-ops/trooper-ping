@@ -1,5 +1,10 @@
 import { distanceKm, isValidLatLng } from "@/lib/geo";
 import {
+  fetchMapboxJson,
+  MAPBOX_GEOCODE_TIMEOUT_MS,
+  mapboxReady,
+} from "@/lib/mapbox";
+import {
   labelForCategory,
   PLACES_ACCEPT_LANGUAGE,
   PLACES_USER_AGENT,
@@ -18,8 +23,8 @@ const SEARCH_CACHE_MAX = 200;
 const SEARCH_RESULT_LIMIT = 8;
 const DEDUPE_KM = 1.6;
 
-export type SearchSource = "arcgis" | "nominatim" | "photon";
-export type ReverseSource = "nominatim" | "arcgis";
+export type SearchSource = "mapbox" | "arcgis" | "nominatim" | "photon";
+export type ReverseSource = "mapbox" | "nominatim" | "arcgis";
 
 export interface SearchOutcome {
   results: PlaceResult[];
@@ -104,6 +109,37 @@ interface ArcgisReverseResponse {
     RegionAbbr?: string;
   };
   error?: { message?: string };
+}
+
+interface MapboxContextPart {
+  name?: string;
+}
+
+interface MapboxGeocodeFeature {
+  geometry?: { coordinates?: [number, number] };
+  properties?: {
+    mapbox_id?: string;
+    feature_type?: string;
+    name?: string;
+    name_preferred?: string;
+    place_formatted?: string;
+    full_address?: string;
+    coordinates?: { longitude?: number; latitude?: number };
+    context?: {
+      street?: MapboxContextPart;
+      neighborhood?: MapboxContextPart;
+      locality?: MapboxContextPart;
+      place?: MapboxContextPart;
+      district?: MapboxContextPart;
+      region?: MapboxContextPart;
+      country?: MapboxContextPart;
+    };
+  };
+}
+
+interface MapboxGeocodeResponse {
+  features?: MapboxGeocodeFeature[];
+  message?: string;
 }
 
 const searchCache = new Map<string, CacheEntry>();
@@ -359,6 +395,64 @@ function photonLooksUs(props: PhotonFeature["properties"]): boolean {
   return country === "united states" || country === "usa" || country === "us";
 }
 
+function mapboxFeaturePoint(
+  feature: MapboxGeocodeFeature
+): { lat: number; lng: number } | null {
+  const props = feature.properties || {};
+  const lat = Number(
+    props.coordinates?.latitude ?? feature.geometry?.coordinates?.[1]
+  );
+  const lng = Number(
+    props.coordinates?.longitude ?? feature.geometry?.coordinates?.[0]
+  );
+  if (!isValidLatLng(lat, lng)) return null;
+  return { lat, lng };
+}
+
+async function searchMapbox(
+  q: string,
+  lat?: number,
+  lng?: number
+): Promise<PlaceResult[]> {
+  if (!mapboxReady()) {
+    throw new Error("mapbox_unavailable");
+  }
+  const params = new URLSearchParams({
+    q,
+    country: "US",
+    limit: "8",
+    language: "en",
+  });
+  if (lat != null && lng != null) {
+    params.set("proximity", `${lng},${lat}`);
+  }
+  const data = await fetchMapboxJson<MapboxGeocodeResponse>(
+    `/search/geocode/v6/forward?${params.toString()}`,
+    MAPBOX_GEOCODE_TIMEOUT_MS
+  );
+  const origin = originOf(lat, lng);
+  const out: PlaceResult[] = [];
+  for (const feature of data.features || []) {
+    const point = mapboxFeaturePoint(feature);
+    if (!point) continue;
+    const props = feature.properties || {};
+    const name =
+      (props.name_preferred || props.name || "").trim() || q;
+    const subtitle =
+      (props.full_address || props.place_formatted || "").trim() || name;
+    out.push({
+      id: `mapbox-${props.mapbox_id || `${point.lng.toFixed(5)},${point.lat.toFixed(5)}`}`,
+      name,
+      subtitle,
+      category: labelForCategory(props.feature_type, props.feature_type),
+      lat: point.lat,
+      lng: point.lng,
+      distanceKm: placeDistanceKm(point.lat, point.lng, origin),
+    });
+  }
+  return out;
+}
+
 async function searchPhoton(
   q: string,
   lat?: number,
@@ -409,6 +503,7 @@ async function runSearchChain(
     source: SearchSource;
     search: (query: string, plat?: number, plng?: number) => Promise<PlaceResult[]>;
   }> = [
+    { source: "mapbox", search: searchMapbox },
     { source: "arcgis", search: searchArcgisPreferred },
     { source: "nominatim", search: searchNominatim },
     { source: "photon", search: searchPhoton },
@@ -424,6 +519,13 @@ async function runSearchChain(
         return { results: hits, source: provider.source };
       }
     } catch (error) {
+      if (
+        provider.source === "mapbox" &&
+        error instanceof Error &&
+        error.message === "mapbox_unavailable"
+      ) {
+        continue;
+      }
       errors.push(error);
       console.error(`[geocode/search] ${provider.source}`, error);
     }
@@ -459,6 +561,37 @@ export async function searchPlaces(
     });
   searchInflight.set(key, job);
   return job;
+}
+
+export async function reverseMapbox(
+  lat: number,
+  lng: number
+): Promise<string | null> {
+  if (!mapboxReady()) return null;
+  const params = new URLSearchParams({
+    longitude: String(lng),
+    latitude: String(lat),
+    language: "en",
+    country: "US",
+  });
+  const data = await fetchMapboxJson<MapboxGeocodeResponse>(
+    `/search/geocode/v6/reverse?${params.toString()}`,
+    MAPBOX_GEOCODE_TIMEOUT_MS
+  );
+  const feature = (data.features || [])[0];
+  if (!feature) return null;
+  const props = feature.properties || {};
+  const context = props.context || {};
+  const mapped: ReverseAddress = {
+    road: context.street?.name || (props.feature_type === "street" ? props.name : undefined),
+    neighbourhood: context.neighborhood?.name || context.locality?.name,
+    city: context.place?.name,
+    state: context.region?.name,
+  };
+  return (
+    shortReverseLabel(mapped, props.name_preferred || props.name) ||
+    labelFromDisplayName(props.full_address || props.place_formatted)
+  );
 }
 
 export async function reverseNominatim(

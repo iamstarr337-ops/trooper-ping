@@ -4,6 +4,7 @@ import {
   formatEtaClock,
   formatNavDistance,
   formatNavDuration,
+  formatTrafficBadge,
 } from "@/lib/navFormat";
 import type { NavRoute } from "@/lib/navigation";
 
@@ -15,6 +16,7 @@ interface RoutePreviewCardProps {
   error: string | null;
   originApproximate: boolean;
   routeAlertCount: number;
+  trafficAware: boolean;
   onSelect: (id: string) => void;
   onStart: () => void;
   onClose: () => void;
@@ -29,12 +31,23 @@ export default function RoutePreviewCard({
   error,
   originApproximate,
   routeAlertCount,
+  trafficAware,
   onSelect,
   onStart,
   onClose,
   onEnableGps,
 }: RoutePreviewCardProps) {
   const now = Date.now();
+  const selected =
+    routes.find((route) => route.id === selectedId) ?? routes[0] ?? null;
+  const trafficBadge = formatTrafficBadge(
+    selected
+      ? {
+          trafficAware: selected.trafficAware ?? trafficAware,
+          trafficDelaySeconds: selected.trafficDelaySeconds,
+        }
+      : { trafficAware }
+  );
 
   return (
     <div className="tp-nav-dock">
@@ -47,6 +60,11 @@ export default function RoutePreviewCard({
             <h2 className="truncate text-lg font-extrabold leading-tight">
               {destinationName}
             </h2>
+            {trafficBadge && (
+              <p className="mt-1 inline-flex rounded-full bg-emerald-400/15 px-2 py-0.5 text-[11px] font-bold text-emerald-200 ring-1 ring-emerald-300/30">
+                {trafficBadge}
+              </p>
+            )}
           </div>
           <button
             type="button"

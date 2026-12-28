@@ -212,19 +212,85 @@ function routesToGeoJson(
       properties: {
         id: route.id,
         active: route.id === activeId ? 1 : 0,
+        traffic:
+          route.id === activeId && (route.congestionSegments?.length || 0) > 0
+            ? 1
+            : 0,
       },
     })),
   };
 }
 
-function ensureNavLayers(map: MapLibreMap, data: GeoJSON.FeatureCollection) {
+function trafficToGeoJson(
+  routes: NavRoute[],
+  activeId: string | null | undefined
+): GeoJSON.FeatureCollection {
+  const active =
+    routes.find((route) => route.id === activeId) ?? routes[0] ?? null;
+  const segments = active?.congestionSegments || [];
+  return {
+    type: "FeatureCollection",
+    features: segments.map((segment, index) => ({
+      type: "Feature",
+      geometry: {
+        type: "LineString",
+        coordinates: segment.coordinates,
+      },
+      properties: {
+        id: active?.id ?? "",
+        congestion: segment.congestion,
+        index,
+      },
+    })),
+  };
+}
+
+function ensureNavLayers(
+  map: MapLibreMap,
+  data: GeoJSON.FeatureCollection,
+  traffic: GeoJSON.FeatureCollection
+) {
   const existing = map.getSource("tp-nav-routes") as GeoJSONSource | undefined;
+  const trafficSource = map.getSource("tp-nav-traffic") as
+    | GeoJSONSource
+    | undefined;
   if (existing) {
     existing.setData(data);
+    if (trafficSource) {
+      trafficSource.setData(traffic);
+    } else if (map.isStyleLoaded()) {
+      map.addSource("tp-nav-traffic", { type: "geojson", data: traffic });
+      if (!map.getLayer("tp-route-traffic")) {
+        map.addLayer({
+          id: "tp-route-traffic",
+          type: "line",
+          source: "tp-nav-traffic",
+          layout: { "line-cap": "round", "line-join": "round" },
+          paint: {
+            "line-color": [
+              "match",
+              ["get", "congestion"],
+              "low",
+              "#34d399",
+              "moderate",
+              "#fbbf24",
+              "heavy",
+              "#f97316",
+              "severe",
+              "#ef4444",
+              "#38bdf8",
+            ],
+            "line-width": 6.5,
+            "line-opacity": 1,
+          },
+        });
+      }
+    }
     return;
   }
   if (!map.isStyleLoaded()) return;
   map.addSource("tp-nav-routes", { type: "geojson", data });
+  map.addSource("tp-nav-traffic", { type: "geojson", data: traffic });
   const before = map.getLayer("tp-camera-clusters")
     ? "tp-camera-clusters"
     : undefined;
@@ -261,7 +327,40 @@ function ensureNavLayers(map: MapLibreMap, data: GeoJSON.FeatureCollection) {
           "#94a3b8",
         ],
         "line-width": ["case", ["==", ["get", "active"], 1], 6.5, 4],
-        "line-opacity": ["case", ["==", ["get", "active"], 1], 1, 0.85],
+        "line-opacity": [
+          "case",
+          ["==", ["get", "traffic"], 1],
+          0,
+          ["==", ["get", "active"], 1],
+          1,
+          0.85,
+        ],
+      },
+    },
+    before
+  );
+  map.addLayer(
+    {
+      id: "tp-route-traffic",
+      type: "line",
+      source: "tp-nav-traffic",
+      layout: { "line-cap": "round", "line-join": "round" },
+      paint: {
+        "line-color": [
+          "match",
+          ["get", "congestion"],
+          "low",
+          "#34d399",
+          "moderate",
+          "#fbbf24",
+          "heavy",
+          "#f97316",
+          "severe",
+          "#ef4444",
+          "#38bdf8",
+        ],
+        "line-width": 6.5,
+        "line-opacity": 1,
       },
     },
     before
@@ -575,9 +674,9 @@ export default function MapView({
     map.on("click", (event) => {
       if (swallowClickRef.current || pinDropRef.current) return;
       if (!map.getLayer("tp-route-line") || !onSelectNavRouteRef.current) return;
-      const hits = map.queryRenderedFeatures(event.point, {
-        layers: ["tp-route-line"],
-      });
+      const layers = ["tp-route-line"];
+      if (map.getLayer("tp-route-traffic")) layers.push("tp-route-traffic");
+      const hits = map.queryRenderedFeatures(event.point, { layers });
       const id = hits[0]?.properties?.id;
       if (id == null) return;
       onSelectNavRouteRef.current(String(id));
@@ -724,7 +823,8 @@ export default function MapView({
           syncCameraLayer(map);
           ensureNavLayers(
             map,
-            routesToGeoJson(navRoutesRef.current, navActiveIdRef.current)
+            routesToGeoJson(navRoutesRef.current, navActiveIdRef.current),
+            trafficToGeoJson(navRoutesRef.current, navActiveIdRef.current)
           );
         });
       } catch {
@@ -825,7 +925,11 @@ export default function MapView({
     const map = mapRef.current;
     if (!map) return;
     const apply = () => {
-      ensureNavLayers(map, routesToGeoJson(navRoutes, navActiveId));
+      ensureNavLayers(
+        map,
+        routesToGeoJson(navRoutes, navActiveId),
+        trafficToGeoJson(navRoutes, navActiveId)
+      );
     };
     if (map.isStyleLoaded()) apply();
     else map.once("style.load", apply);

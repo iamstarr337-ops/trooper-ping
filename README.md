@@ -2,9 +2,9 @@
 
 Crowdsourced live highway **state-trooper / LEO** sightings for US drivers.
 
-Mobile-first map (Leaflet + OpenStreetMap / Carto dark tiles). No paid map keys.
+Mobile-first map (MapLibre). Routing uses Mapbox live traffic when `MAPBOX_ACCESS_TOKEN` is set on the server, and falls back to public OSRM. Place search prefers Mapbox Geocoding v6, then ArcGIS → Nominatim → Photon.
 
-**Lite (Free)** includes the full interactive map, place search, compass, speedometer, 34-state DOT cameras, and trooper reporting. **TrooperPing Pro** — **$5.99/mo** — unlocks live trooper pin locations, exact nearby distances, flagging, and real-time alerts.
+**Lite (Free)** includes the full interactive map, live-traffic navigation and alternate routes, place search, recent destinations, compass, speedometer, 34-state DOT cameras, dropping pings, and a nearby trooper count teaser. **TrooperPing Pro** — **$5.99/mo** — unlocks live trooper pin locations, exact nearby distances, automatic proximity alerts, and trooper-on-route warnings.
 
 ## Features (MVP)
 
@@ -36,9 +36,10 @@ Mobile-first map (Leaflet + OpenStreetMap / Carto dark tiles). No paid map keys.
 | `POST` | `/api/checkout/complete` | Exchange `session_id` → set session cookie |
 | `POST` | `/api/stripe/webhook` | `checkout.session.completed`, `customer.subscription.updated/deleted` |
 | `GET` | `/api/me` | `{ subscribed: boolean, … }` |
-| `GET` | `/api/navigation/route?fromLat=&fromLng=&toLat=&toLng=` | Free driving routes from public OSRM. Lite and Pro. |
-| `GET` | `/api/places/search?q=&lat=&lng=` | Place search with ArcGIS → Nominatim → Photon fallback. `{ results: [...] }` |
-| `GET` | `/api/places/reverse?lat=&lng=` | Pin-drop road label. Nominatim, then ArcGIS reverse geocode. |
+| `GET` | `/api/navigation/route?fromLat=&fromLng=&toLat=&toLng=` | Free driving routes. Mapbox `driving-traffic` when the server token is set and under the monthly cap; otherwise public OSRM. `{ routes, provider, trafficAware }` |
+| `GET` | `/api/navigation/status` | `{ provider, trafficAware, mapboxConfigured, month, used, cap, remaining }` — no secrets. |
+| `GET` | `/api/places/search?q=&lat=&lng=` | Place search: Mapbox Geocoding v6, then ArcGIS → Nominatim → Photon. `{ results: [...] }` |
+| `GET` | `/api/places/reverse?lat=&lng=` | Pin-drop road label. Mapbox reverse first, then Nominatim, then ArcGIS. |
 | `POST` | `/api/billing-portal` | Stripe Customer Portal session |
 
 ## Environment
@@ -52,6 +53,8 @@ STRIPE_WEBHOOK_SECRET=whsec_...
 STRIPE_PRICE_ID=price_...          # or create via npm run stripe:setup
 NEXT_PUBLIC_APP_URL=http://localhost:3000
 SESSION_SECRET=long-random-string
+MAPBOX_ACCESS_TOKEN=          # server-only; never NEXT_PUBLIC_
+MAPBOX_MONTHLY_CAP=95000      # hard UTC-month cap for Directions + Geocoding
 ```
 
 `npm run build` succeeds **without** Stripe keys. Checkout / portal return a clear `503 stripe_not_configured` until keys are set.
@@ -156,6 +159,8 @@ User-generated content. Obey laws. No unsafe driving. Not affiliated with any LE
    - `NEXT_PUBLIC_APP_URL` = your Render URL (e.g. `https://trooper-ping.onrender.com`)
    - `SESSION_SECRET` = long random string
    - `STRIPE_WEBHOOK_SECRET` (optional until you add a webhook endpoint in Stripe)
+   - `MAPBOX_ACCESS_TOKEN` (optional, server-only; enables live traffic + Geocoding v6)
+   - `MAPBOX_MONTHLY_CAP` (optional, default `95000`)
 7. Deploy. First load after idle may take ~1 minute (free tier sleep).
 
 Note: Free web disks are ephemeral — `data/pings.json` can reset when the service restarts. Fine for demo; use a DB later for production.

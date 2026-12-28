@@ -40,6 +40,7 @@ next-env.d.ts
 # Runtime stores (re-seeded / rebuilt if missing)
 data/pings.json
 data/subscribers.json
+data/mapbox-usage.json
 
 *.swp
 

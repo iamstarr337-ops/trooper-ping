@@ -25,6 +25,15 @@ import RoutePreviewCard from "./RoutePreviewCard";
 import ManeuverBanner from "./ManeuverBanner";
 import NavTripBar from "./NavTripBar";
 import { pingsAlongRoute } from "@/lib/navGeometry";
+import { formatTrafficBadge } from "@/lib/navFormat";
+import {
+  clearRecentDestinations,
+  readRecentDestinations,
+  rememberRecentDestination,
+  type RecentDestination,
+} from "@/lib/recentDestinations";
+import { useScreenWakeLock } from "@/hooks/useScreenWakeLock";
+import { useKeyboardInset } from "@/hooks/useKeyboardInset";
 import type { PingType, PingVote } from "@/lib/types";
 import type { PinAnchor } from "./MapView";
 import PaywallModal from "./PaywallModal";
@@ -124,6 +133,9 @@ export default function TrooperPingApp() {
   const [searchBusy, setSearchBusy] = useState(false);
   const [searchError, setSearchError] = useState(false);
   const [searchRetry, setSearchRetry] = useState(0);
+  const [recentDestinations, setRecentDestinations] = useState<
+    RecentDestination[]
+  >([]);
   const camerasFlewRef = useRef(false);
   const cameraFetchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastCameraViewport = useRef<string>("");
@@ -132,6 +144,7 @@ export default function TrooperPingApp() {
   const navPhaseRef = useRef<NavPhase>("idle");
 
   const { heading, permission, requestPermission } = useCompass(geoHeading);
+  useKeyboardInset();
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -140,6 +153,7 @@ export default function TrooperPingApp() {
 
   useEffect(() => {
     setMapStyle(readStoredMapStyle());
+    setRecentDestinations(readRecentDestinations());
   }, []);
 
   const applyMapStyle = useCallback((next: MapStyleId) => {
@@ -356,6 +370,7 @@ export default function TrooperPingApp() {
   });
   const navLive = nav.phase === "navigating" || nav.phase === "arrived";
   const navOpen = nav.phase !== "idle";
+  useScreenWakeLock(nav.phase === "navigating");
 
   // Complete Checkout return + load me
   useEffect(() => {
@@ -825,7 +840,12 @@ export default function TrooperPingApp() {
     setSheetSnap("collapsed");
   }
 
+  function rememberPlace(place: PlaceResult) {
+    setRecentDestinations(rememberRecentDestination(place));
+  }
+
   function flyToPlace(place: PlaceResult) {
+    rememberPlace(place);
     setSelectedPlace(place);
     setSelectedPing(null);
     setSelectedCamera(null);
@@ -837,6 +857,7 @@ export default function TrooperPingApp() {
   }
 
   function previewPlace(place: PlaceResult) {
+    rememberPlace(place);
     setSelectedPlace(null);
     setSelectedPing(null);
     setSelectedCamera(null);
@@ -919,7 +940,7 @@ export default function TrooperPingApp() {
       }`}
       style={
         {
-          ["--tp-nav-chrome" as string]: navLive ? "188px" : "248px",
+          ["--tp-nav-chrome" as string]: navLive ? "204px" : "268px",
         } as CSSProperties
       }
     >
@@ -1279,9 +1300,14 @@ export default function TrooperPingApp() {
         searchResults={searchResults}
         searchBusy={searchBusy}
         searchError={searchError}
+        recentDestinations={recentDestinations}
         onRetrySearch={() => setSearchRetry((n) => n + 1)}
         onPickPlace={flyToPlace}
         onDirections={previewPlace}
+        onClearRecents={() => {
+          clearRecentDestinations();
+          setRecentDestinations([]);
+        }}
         onPickPing={flyToPing}
         onPickCamera={flyToCamera}
         onReport={openReport}
@@ -1334,6 +1360,7 @@ export default function TrooperPingApp() {
           error={nav.error}
           originApproximate={nav.originApproximate || !userPos}
           routeAlertCount={subscribed ? corridorIds.length : 0}
+          trafficAware={nav.trafficAware}
           onSelect={nav.selectRoute}
           onStart={() => {
             if (!userPos) requestLiveGps();
@@ -1349,6 +1376,7 @@ export default function TrooperPingApp() {
           etaMs={nav.progress.etaMs}
           remainingSeconds={nav.progress.remainingSeconds}
           remainingMeters={nav.progress.remainingMeters}
+          trafficBadge={formatTrafficBadge(nav.selectedRoute)}
           voiceOn={nav.voiceOn}
           showRecenter={!followUser || nav.overview}
           arrived={nav.phase === "arrived"}

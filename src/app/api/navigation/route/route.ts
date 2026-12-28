@@ -1,9 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
 import { distanceKm, isValidLatLng } from "@/lib/geo";
 import {
+  fetchMapboxJson,
+  MAPBOX_DIRECTIONS_TIMEOUT_MS,
+  mapboxReady,
+} from "@/lib/mapbox";
+import {
   NAV_USER_AGENT,
   OSRM_ROUTE_BASE,
+  mapboxDirectionsPath,
+  normalizeMapboxRoutes,
   normalizeOsrmRoutes,
+  type NavRoutePayload,
   type OsrmRouteResponse,
 } from "@/lib/navigation";
 import { rateLimit } from "@/lib/rateLimit";
@@ -12,6 +20,16 @@ export const dynamic = "force-dynamic";
 
 const OSRM_TIMEOUT_MS = 8000;
 const SAME_POINT_KM = 0.02;
+const ROUTE_CACHE_TTL_MS = 60_000;
+const ROUTE_CACHE_MAX = 200;
+
+interface RouteCacheEntry {
+  exp: number;
+  payload: NavRoutePayload;
+}
+
+const routeCache = new Map<string, RouteCacheEntry>();
+const routeInflight = new Map<string, Promise<NavRoutePayload | { error: string; status: number; message: string }>>();
 
 function clientKey(req: NextRequest): string {
   const fwd = req.headers.get("x-forwarded-for");
@@ -24,9 +42,151 @@ function parseCoord(value: string | null): number {
   return Number(value);
 }
 
+function cacheKey(
+  fromLat: number,
+  fromLng: number,
+  toLat: number,
+  toLng: number
+): string {
+  return [
+    fromLat.toFixed(4),
+    fromLng.toFixed(4),
+    toLat.toFixed(4),
+    toLng.toFixed(4),
+  ].join(",");
+}
+
+function readRouteCache(key: string): NavRoutePayload | null {
+  const hit = routeCache.get(key);
+  if (!hit) return null;
+  if (hit.exp <= Date.now()) {
+    routeCache.delete(key);
+    return null;
+  }
+  routeCache.delete(key);
+  routeCache.set(key, hit);
+  return hit.payload;
+}
+
+function writeRouteCache(key: string, payload: NavRoutePayload) {
+  if (routeCache.size >= ROUTE_CACHE_MAX) {
+    const now = Date.now();
+    routeCache.forEach((entry, entryKey) => {
+      if (entry.exp <= now) routeCache.delete(entryKey);
+    });
+  }
+  while (routeCache.size >= ROUTE_CACHE_MAX) {
+    const oldest = routeCache.keys().next().value;
+    if (oldest == null) break;
+    routeCache.delete(oldest);
+  }
+  routeCache.set(key, {
+    exp: Date.now() + ROUTE_CACHE_TTL_MS,
+    payload,
+  });
+}
+
+function noRoutePayload(code: string | undefined): boolean {
+  return code === "NoRoute" || code === "NoSegment" || code === "NoMatch";
+}
+
+async function fetchOsrmRoutes(
+  fromLat: number,
+  fromLng: number,
+  toLat: number,
+  toLng: number
+): Promise<NavRoutePayload | { error: string; status: number; message: string }> {
+  const url =
+    `${OSRM_ROUTE_BASE}/${fromLng},${fromLat};${toLng},${toLat}` +
+    "?overview=full&geometries=geojson&steps=true&alternatives=true";
+
+  let payload: OsrmRouteResponse;
+  try {
+    const res = await fetch(url, {
+      headers: {
+        "User-Agent": NAV_USER_AGENT,
+        Accept: "application/json",
+      },
+      cache: "no-store",
+      signal: AbortSignal.timeout(OSRM_TIMEOUT_MS),
+    });
+    if (!res.ok) {
+      return {
+        error: "routing_unavailable",
+        status: 502,
+        message: "Driving directions are temporarily unavailable.",
+      };
+    }
+    payload = (await res.json()) as OsrmRouteResponse;
+  } catch {
+    return {
+      error: "routing_unavailable",
+      status: 502,
+      message: "Driving directions are temporarily unavailable.",
+    };
+  }
+
+  if (payload.code && payload.code !== "Ok") {
+    const noRoute = noRoutePayload(payload.code);
+    return {
+      error: noRoute ? "no_route" : "routing_unavailable",
+      status: noRoute ? 404 : 502,
+      message: noRoute
+        ? "No driving route found to that place."
+        : "Driving directions are temporarily unavailable.",
+    };
+  }
+
+  const routes = normalizeOsrmRoutes(payload);
+  if (routes.length === 0) {
+    return {
+      error: "no_route",
+      status: 404,
+      message: "No driving route found to that place.",
+    };
+  }
+
+  return { routes, provider: "osrm", trafficAware: false };
+}
+
+async function fetchMapboxRoutes(
+  fromLat: number,
+  fromLng: number,
+  toLat: number,
+  toLng: number
+): Promise<NavRoutePayload | null> {
+  if (!mapboxReady()) return null;
+  try {
+    const payload = await fetchMapboxJson<OsrmRouteResponse>(
+      mapboxDirectionsPath(fromLng, fromLat, toLng, toLat),
+      MAPBOX_DIRECTIONS_TIMEOUT_MS
+    );
+    if (payload.code && payload.code !== "Ok") return null;
+    const routes = normalizeMapboxRoutes(payload);
+    if (routes.length === 0) return null;
+    return { routes, provider: "mapbox", trafficAware: true };
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : "mapbox_error";
+    console.error("[api/navigation/route] mapbox", detail);
+    return null;
+  }
+}
+
+async function resolveRoutes(
+  fromLat: number,
+  fromLng: number,
+  toLat: number,
+  toLng: number
+): Promise<NavRoutePayload | { error: string; status: number; message: string }> {
+  const mapbox = await fetchMapboxRoutes(fromLat, fromLng, toLat, toLng);
+  if (mapbox) return mapbox;
+  return fetchOsrmRoutes(fromLat, fromLng, toLat, toLng);
+}
+
 /**
  * Free driving routes for Lite and Pro.
- * OSRM wants lng,lat; the query string uses lat,lng.
+ * Prefers Mapbox driving-traffic when the server token is set and under cap,
+ * then falls back to public OSRM. Query string uses lat,lng.
  */
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
@@ -66,69 +226,32 @@ export async function GET(req: NextRequest) {
     );
   }
 
-  const url =
-    `${OSRM_ROUTE_BASE}/${fromLng},${fromLat};${toLng},${toLat}` +
-    "?overview=full&geometries=geojson&steps=true&alternatives=true";
-
-  let payload: OsrmRouteResponse;
-  try {
-    const res = await fetch(url, {
-      headers: {
-        "User-Agent": NAV_USER_AGENT,
-        Accept: "application/json",
-      },
-      cache: "no-store",
-      signal: AbortSignal.timeout(OSRM_TIMEOUT_MS),
+  const key = cacheKey(fromLat, fromLng, toLat, toLng);
+  const cached = readRouteCache(key);
+  if (cached) {
+    return NextResponse.json(cached, {
+      headers: { "Cache-Control": "private, no-store" },
     });
-    if (!res.ok) {
-      return NextResponse.json(
-        {
-          error: "routing_unavailable",
-          message: "Driving directions are temporarily unavailable.",
-        },
-        { status: 502 }
-      );
-    }
-    payload = (await res.json()) as OsrmRouteResponse;
-  } catch {
+  }
+
+  const pending = routeInflight.get(key);
+  const job =
+    pending ??
+    resolveRoutes(fromLat, fromLng, toLat, toLng).finally(() => {
+      routeInflight.delete(key);
+    });
+  if (!pending) routeInflight.set(key, job);
+
+  const result = await job;
+  if ("error" in result) {
     return NextResponse.json(
-      {
-        error: "routing_unavailable",
-        message: "Driving directions are temporarily unavailable.",
-      },
-      { status: 502 }
+      { error: result.error, message: result.message },
+      { status: result.status }
     );
   }
 
-  if (payload.code && payload.code !== "Ok") {
-    const noRoute =
-      payload.code === "NoRoute" ||
-      payload.code === "NoSegment" ||
-      payload.code === "NoMatch";
-    return NextResponse.json(
-      {
-        error: noRoute ? "no_route" : "routing_unavailable",
-        message: noRoute
-          ? "No driving route found to that place."
-          : "Driving directions are temporarily unavailable.",
-      },
-      { status: noRoute ? 404 : 502 }
-    );
-  }
-
-  const routes = normalizeOsrmRoutes(payload);
-  if (routes.length === 0) {
-    return NextResponse.json(
-      {
-        error: "no_route",
-        message: "No driving route found to that place.",
-      },
-      { status: 404 }
-    );
-  }
-
-  return NextResponse.json(
-    { routes },
-    { headers: { "Cache-Control": "private, no-store" } }
-  );
+  writeRouteCache(key, result);
+  return NextResponse.json(result, {
+    headers: { "Cache-Control": "private, no-store" },
+  });
 }

@@ -10,6 +10,7 @@
   --tp-safe-left: env(safe-area-inset-left, 0px);
   --tp-safe-right: env(safe-area-inset-right, 0px);
   --tp-sheet-collapsed: 168px;
+  --tp-keyboard-inset: 0px;
 }
 
 html,
@@ -296,6 +297,7 @@ body {
   padding-top: calc(var(--tp-safe-top) + 8px);
   padding-left: var(--tp-safe-left);
   padding-right: var(--tp-safe-right);
+  padding-bottom: var(--tp-safe-bottom);
   pointer-events: none;
 }
 
@@ -308,9 +310,32 @@ body {
   z-index: 36;
   left: 0;
   right: 0;
-  bottom: 0;
+  bottom: var(--tp-keyboard-inset, 0px);
   padding: 10px 12px calc(var(--tp-safe-bottom) + 10px);
   pointer-events: none;
+}
+
+.tp-nav-dock > .tp-glass {
+  max-height: calc(
+    100dvh - var(--tp-safe-top) - var(--tp-safe-bottom) - var(--tp-keyboard-inset, 0px) -
+      18px
+  );
+  overflow-y: auto;
+}
+
+.tp-search-dropdown {
+  max-height: min(
+    16rem,
+    calc(
+      100dvh - var(--tp-safe-top) - var(--tp-safe-bottom) - var(--tp-keyboard-inset, 0px) -
+        12rem
+    )
+  );
+}
+
+.tp-sheet {
+  bottom: var(--tp-keyboard-inset, 0px);
+  max-height: calc(100dvh - var(--tp-safe-top));
 }
 
 .tp-nav-dock > * {

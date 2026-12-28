@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { reverseArcgis, reverseNominatim } from "@/lib/geocode";
+import { reverseArcgis, reverseMapbox, reverseNominatim } from "@/lib/geocode";
 import { isValidLatLng } from "@/lib/geo";
 import { rateLimit } from "@/lib/rateLimit";
 import { formatCoordinateLabel } from "@/lib/reversePlace";
@@ -10,7 +10,7 @@ const CACHE_TTL_MS = 10 * 60 * 1000;
 const FAIL_TTL_MS = 20 * 1000;
 const NOMINATIM_MIN_INTERVAL_MS = 1100;
 
-type ReverseSource = "nominatim" | "arcgis";
+type ReverseSource = "mapbox" | "nominatim" | "arcgis";
 
 interface CacheEntry {
   label: string | null;
@@ -99,6 +99,16 @@ async function lookupLabel(
   if (pending) return pending;
 
   const job = (async () => {
+    try {
+      const mapboxLabel = await reverseMapbox(lat, lng);
+      if (mapboxLabel) {
+        remember(key, mapboxLabel, "mapbox");
+        return { label: mapboxLabel, source: "mapbox" as const };
+      }
+    } catch (error) {
+      console.error("[api/places/reverse] mapbox", error);
+    }
+
     try {
       const nominatimLabel = await scheduleNominatim(lat, lng);
       if (nominatimLabel) {

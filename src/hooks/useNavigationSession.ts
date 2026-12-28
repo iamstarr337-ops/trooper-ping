@@ -14,7 +14,7 @@ import {
   type NavProgress,
   type PreparedRoute,
 } from "@/lib/navGeometry";
-import type { NavRoute } from "@/lib/navigation";
+import type { NavProvider, NavRoute } from "@/lib/navigation";
 
 export type NavPhase = "idle" | "preview" | "navigating" | "arrived";
 
@@ -47,7 +47,11 @@ function writeNavVoice(enabled: boolean): void {
 async function fetchRoutes(
   from: { lat: number; lng: number },
   to: { lat: number; lng: number }
-): Promise<NavRoute[]> {
+): Promise<{
+  routes: NavRoute[];
+  provider: NavProvider;
+  trafficAware: boolean;
+}> {
   const params = new URLSearchParams({
     fromLat: String(from.lat),
     fromLng: String(from.lng),
@@ -57,6 +61,8 @@ async function fetchRoutes(
   const res = await fetch(`/api/navigation/route?${params.toString()}`);
   const data = (await res.json().catch(() => ({}))) as {
     routes?: NavRoute[];
+    provider?: NavProvider;
+    trafficAware?: boolean;
     message?: string;
     error?: string;
   };
@@ -72,7 +78,11 @@ async function fetchRoutes(
   if (routes.length === 0) {
     throw new Error("No driving route found to that place.");
   }
-  return routes;
+  return {
+    routes,
+    provider: data.provider === "mapbox" ? "mapbox" : "osrm",
+    trafficAware: Boolean(data.trafficAware),
+  };
 }
 
 interface UseNavigationSessionArgs {
@@ -104,6 +114,8 @@ export function useNavigationSession({
   const [originApproximate, setOriginApproximate] = useState(false);
   const [fitToken, setFitToken] = useState(0);
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [provider, setProvider] = useState<NavProvider>("osrm");
+  const [trafficAware, setTrafficAware] = useState(false);
 
   const userPosRef = useRef(userPos);
   const mapCenterRef = useRef(mapCenter);
@@ -176,11 +188,13 @@ export function useNavigationSession({
       try {
         const next = await fetchRoutes(from, dest);
         if (seq !== loadSeq.current) return;
-        setRoutes(next);
+        setRoutes(next.routes);
+        setProvider(next.provider);
+        setTrafficAware(next.trafficAware);
         setSelectedId((prev) => {
-          if (mode === "reroute") return next[0]?.id ?? null;
-          if (prev && next.some((route) => route.id === prev)) return prev;
-          return next[0]?.id ?? null;
+          if (mode === "reroute") return next.routes[0]?.id ?? null;
+          if (prev && next.routes.some((route) => route.id === prev)) return prev;
+          return next.routes[0]?.id ?? null;
         });
         spoken.current = new Set();
         offCount.current = 0;
@@ -194,6 +208,8 @@ export function useNavigationSession({
         if (mode === "preview") {
           setRoutes([]);
           setSelectedId(null);
+          setProvider("osrm");
+          setTrafficAware(false);
           setError(message);
         }
       } finally {
@@ -231,6 +247,8 @@ export function useNavigationSession({
     setStepsOpen(false);
     setRerouting(false);
     setOriginApproximate(false);
+    setProvider("osrm");
+    setTrafficAware(false);
     spoken.current = new Set();
     arrivedSpoken.current = false;
     offCount.current = 0;
@@ -403,6 +421,8 @@ export function useNavigationSession({
     originApproximate,
     fitToken,
     progress,
+    provider,
+    trafficAware,
     previewTo,
     close,
     start,

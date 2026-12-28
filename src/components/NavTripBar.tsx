@@ -6,6 +6,7 @@ interface NavTripBarProps {
   etaMs: number;
   remainingSeconds: number;
   remainingMeters: number;
+  trafficBadge?: string | null;
   voiceOn: boolean;
   showRecenter: boolean;
   arrived: boolean;
@@ -21,6 +22,7 @@ export default function NavTripBar({
   etaMs,
   remainingSeconds,
   remainingMeters,
+  trafficBadge,
   voiceOn,
   showRecenter,
   arrived,
@@ -42,6 +44,9 @@ export default function NavTripBar({
               {arrived ? "Arrived" : "Arrive"}
             </p>
             <p className="text-[28px] font-black leading-none tabular-nums">{etaLabel}</p>
+            {trafficBadge && !arrived && (
+              <p className="mt-1 text-[11px] font-bold text-emerald-200">{trafficBadge}</p>
+            )}
           </div>
           <div className="text-right">
             <p className="text-sm font-extrabold">
