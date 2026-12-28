@@ -15,7 +15,6 @@ import { useLiveGps, type LiveGpsFix } from "@/hooks/useLiveGps";
 import GpsPromptCard from "./GpsPromptCard";
 import PinDropCard from "./PinDropCard";
 import ProximityAlertCard from "./ProximityAlertCard";
-import VoiceAlertsToggle from "./VoiceAlertsToggle";
 import { useProximityAlerts } from "@/hooks/useProximityAlerts";
 import {
   useNavigationSession,
@@ -37,13 +36,13 @@ import { useKeyboardInset } from "@/hooks/useKeyboardInset";
 import type { PingType, PingVote } from "@/lib/types";
 import type { PinAnchor } from "./MapView";
 import PaywallModal from "./PaywallModal";
-import Speedometer from "./Speedometer";
 import FeatureCard from "./FeatureCard";
-import MapBottomSheet, { type SheetSnap } from "./MapBottomSheet";
+import MapSearchDock from "./MapSearchDock";
+import LayersSheet, { type CameraStateFilter } from "./LayersSheet";
 import type { Camera } from "@/lib/cameras/types";
 import {
   CAMERA_COVERAGE_OVERVIEW,
-  CAMERA_STATE_COUNT,
+  STATE_BOUNDS,
   isFarFromCameraStates,
 } from "@/lib/cameras/types";
 import type { CameraViewport } from "./MapView";
@@ -119,12 +118,14 @@ export default function TrooperPingApp() {
   const [cameras, setCameras] = useState<Camera[]>([]);
   const [camerasLoading, setCamerasLoading] = useState(false);
   const [cameraCredits, setCameraCredits] = useState<string[]>([]);
+  const [cameraStateFilter, setCameraStateFilter] =
+    useState<CameraStateFilter>("all");
   const [mapStyle, setMapStyle] = useState<MapStyleId>(DEFAULT_MAP_STYLE);
   const [layersOpen, setLayersOpen] = useState(false);
   const [followUser, setFollowUser] = useState(false);
   const [headingUp, setHeadingUp] = useState(false);
-  const [sheetSnap, setSheetSnap] = useState<SheetSnap>("collapsed");
-  const [menuOpen, setMenuOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [navChromeOpen, setNavChromeOpen] = useState(false);
   const [selectedPing, setSelectedPing] = useState<Ping | null>(null);
   const [voteBusy, setVoteBusy] = useState(false);
   const [selectedCamera, setSelectedCamera] = useState<Camera | null>(null);
@@ -142,7 +143,10 @@ export default function TrooperPingApp() {
   const lastCameraViewport = useRef<string>("");
   const showCamerasRef = useRef(false);
   showCamerasRef.current = showCameras;
+  const cameraStateFilterRef = useRef<CameraStateFilter>("all");
+  cameraStateFilterRef.current = cameraStateFilter;
   const navPhaseRef = useRef<NavPhase>("idle");
+  const navLiveRef = useRef(false);
 
   const { heading, permission, requestPermission } = useCompass(geoHeading);
   useKeyboardInset();
@@ -177,6 +181,9 @@ export default function TrooperPingApp() {
           params.set("lat", String(pos.lat));
           params.set("lng", String(pos.lng));
           params.set("radiusKm", "80");
+        }
+        if (cameraStateFilterRef.current !== "all") {
+          params.set("states", cameraStateFilterRef.current);
         }
         const res = await fetch(`/api/cameras?${params.toString()}`);
         if (!res.ok) throw new Error("cameras failed");
@@ -239,6 +246,27 @@ export default function TrooperPingApp() {
       }
     }
   }, [showCameras, userPos, center]);
+
+  const applyCameraStateFilter = useCallback(
+    (next: CameraStateFilter) => {
+      cameraStateFilterRef.current = next;
+      setCameraStateFilter(next);
+      lastCameraViewport.current = "";
+      if (next !== "all") {
+        const bounds = STATE_BOUNDS[next];
+        const lat = (bounds.minLat + bounds.maxLat) / 2;
+        const lng = (bounds.minLng + bounds.maxLng) / 2;
+        setFollowUser(false);
+        setCenter({ lat, lng });
+        setFlyTo({ lat, lng, zoom: 7 });
+        if (!showCameras) setShowCameras(true);
+      }
+      if (showCameras || next !== "all") {
+        void fetchCameras();
+      }
+    },
+    [fetchCameras, showCameras]
+  );
 
   const refreshMe = useCallback(async () => {
     try {
@@ -371,7 +399,19 @@ export default function TrooperPingApp() {
   });
   const navLive = nav.phase === "navigating" || nav.phase === "arrived";
   const navOpen = nav.phase !== "idle";
+  navLiveRef.current = navLive;
   useScreenWakeLock(nav.phase === "navigating");
+
+  const visibleCameras = useMemo(() => {
+    if (cameraStateFilter === "all") return cameras;
+    return cameras.filter((camera) => camera.state === cameraStateFilter);
+  }, [cameras, cameraStateFilter]);
+
+  const gpsTracking = gps.tracking;
+  const dismissGpsPrompt = gps.dismissPrompt;
+  useEffect(() => {
+    if (gpsTracking) dismissGpsPrompt();
+  }, [gpsTracking, dismissGpsPrompt]);
 
   // Complete Checkout return + load me
   useEffect(() => {
@@ -692,7 +732,7 @@ export default function TrooperPingApp() {
   const armPinDrop = useCallback(() => {
     setFollowUser(false);
     setHeadingUp(false);
-    setMenuOpen(false);
+    setSearchOpen(false);
     setLayersOpen(false);
     setSelectedPing(null);
     setSelectedCamera(null);
@@ -829,7 +869,8 @@ export default function TrooperPingApp() {
     setSelectedPlace(null);
     setFlyTo({ lat: ping.lat, lng: ping.lng, zoom: 14 });
     setFollowUser(false);
-    setSheetSnap("collapsed");
+    setSearchOpen(false);
+    setLayersOpen(false);
   }
 
   function flyToCamera(camera: Camera) {
@@ -838,7 +879,8 @@ export default function TrooperPingApp() {
     setSelectedPlace(null);
     setFlyTo({ lat: camera.lat, lng: camera.lng, zoom: 14 });
     setFollowUser(false);
-    setSheetSnap("collapsed");
+    setSearchOpen(false);
+    setLayersOpen(false);
   }
 
   function rememberPlace(place: PlaceResult) {
@@ -854,7 +896,7 @@ export default function TrooperPingApp() {
     setFollowUser(false);
     setSearchQuery("");
     setSearchResults([]);
-    setSheetSnap("collapsed");
+    setSearchOpen(false);
   }
 
   function previewPlace(place: PlaceResult) {
@@ -864,10 +906,9 @@ export default function TrooperPingApp() {
     setSelectedCamera(null);
     setSearchQuery("");
     setSearchResults([]);
-    setMenuOpen(false);
+    setSearchOpen(false);
     setLayersOpen(false);
     setFollowUser(false);
-    setSheetSnap("collapsed");
     if (!userPosRef.current && gps.phase !== "denied" && gps.phase !== "unsupported") {
       armRecoveryOnDenyRef.current = true;
       gps.start();
@@ -883,7 +924,9 @@ export default function TrooperPingApp() {
       setFollowUser(true);
       setHeadingUp(true);
       setRecenterToken((n) => n + 1);
-      setSheetSnap("collapsed");
+      setSearchOpen(false);
+      setLayersOpen(false);
+      setNavChromeOpen(false);
     }
     if (nav.phase === "preview") {
       setFollowUser(false);
@@ -941,7 +984,11 @@ export default function TrooperPingApp() {
       }`}
       style={
         {
-          ["--tp-nav-chrome" as string]: navLive ? "204px" : "268px",
+          ["--tp-nav-chrome" as string]: navLive
+            ? navChromeOpen
+              ? "168px"
+              : "118px"
+            : "248px",
         } as CSSProperties
       }
     >
@@ -952,9 +999,12 @@ export default function TrooperPingApp() {
           userPos={userPos}
           pings={subscribed ? pings : []}
           flyTo={flyTo}
-          cameras={cameras}
+          cameras={visibleCameras}
           showCameras={showCameras}
           onCameraViewport={onCameraViewport}
+          onMapTap={() => {
+            if (navLiveRef.current) setNavChromeOpen((open) => !open);
+          }}
           mapStyle={mapStyle}
           heading={mapHeading}
           followUser={followUser}
@@ -981,117 +1031,54 @@ export default function TrooperPingApp() {
         />
       </div>
 
-      {/* Top stack: header, demo banner, and toasts sit below the status bar / Dynamic Island. */}
-      {!navLive && (
-      <div className="tp-safe-top-stack absolute top-0 inset-x-0 z-20 flex flex-col gap-2 pointer-events-none">
-        <header className="pointer-events-none px-3">
-          <div className="tp-glass pointer-events-auto flex items-center justify-between rounded-full px-2.5 py-1.5 shadow-lg">
-            <div className="flex min-w-0 items-center gap-2">
+      {!navLive && !pinDrop && (
+        <div className="tp-safe-top-stack absolute top-0 inset-x-0 z-20 pointer-events-none">
+          <div className="px-3">
+            <button
+              type="button"
+              onClick={() => {
+                if (subscribed) setLayersOpen(true);
+                else setPaywallOpen(true);
+              }}
+              className="tp-glass pointer-events-auto inline-flex max-w-[min(100%,20rem)] items-center gap-2 rounded-full py-1 pl-1 pr-2.5 shadow-lg"
+            >
               <img
                 src="/brand/logo.png"
                 alt=""
-                width={32}
-                height={32}
-                className="h-8 w-8 shrink-0 rounded-full object-cover ring-1 ring-amber-500/40"
+                width={22}
+                height={22}
+                className="h-[22px] w-[22px] shrink-0 rounded-full object-cover ring-1 ring-amber-500/40"
               />
-              <div className="min-w-0">
-                <h1 className="text-sm font-extrabold tracking-tight leading-none">
-                  Trooper<span className="text-sky-400">Ping</span>
-                </h1>
-                <p className="mt-0.5 truncate text-[10px] text-zinc-400">
-                  {status}
-                </p>
+              <span className="min-w-0 truncate text-[11px] font-extrabold tracking-tight">
+                Trooper<span className="text-sky-400">Ping</span>
+                <span className="font-semibold text-zinc-300">
+                  {" · "}
+                  {status.startsWith("Could")
+                    ? status
+                    : subscribed
+                    ? "Pro Active"
+                    : nearbyCount > 0
+                      ? `${nearbyCount} trooper${
+                          nearbyCount === 1 ? "" : "s"
+                        } nearby · Unlock Pro`
+                      : activeCount > 0
+                        ? `${activeCount} trooper${
+                            activeCount === 1 ? "" : "s"
+                          } nearby · Unlock Pro`
+                        : "Unlock Pro"}
+                  {speedMph != null ? ` · ${Math.round(speedMph)} mph` : ""}
+                </span>
+              </span>
+            </button>
+          </div>
+          {toast && (
+            <div className="mt-2 flex justify-center px-4 pointer-events-none">
+              <div className="rounded-full bg-zinc-100 px-4 py-2 text-sm font-medium text-zinc-900 shadow-xl">
+                {toast}
               </div>
             </div>
-            <div className="flex items-center gap-1.5 shrink-0">
-              <span
-                className={`rounded-full px-2 py-1 text-[10px] font-bold uppercase tracking-wide ${
-                  subscribed
-                    ? "bg-amber-400/20 text-amber-200"
-                    : "bg-white/10 text-zinc-300"
-                }`}
-              >
-                {subscribed ? "Pro" : "Lite"}
-              </span>
-              <button
-                type="button"
-                aria-label="Account and menu"
-                onClick={() => setMenuOpen((v) => !v)}
-                className="flex h-8 w-8 items-center justify-center rounded-full bg-white/10 text-sm font-bold"
-              >
-                ☰
-              </button>
-            </div>
-          </div>
-          {menuOpen && (
-            <div className="tp-glass pointer-events-auto mt-2 ml-auto w-52 rounded-2xl p-2 shadow-xl">
-              {subscribed ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    void openBillingPortal();
-                  }}
-                  className="block w-full rounded-xl px-3 py-2 text-left text-sm font-semibold"
-                >
-                  Manage billing
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    setPaywallOpen(true);
-                  }}
-                  className="block w-full rounded-xl px-3 py-2 text-left text-sm font-semibold"
-                >
-                  Unlock Pro — $5.99/mo
-                </button>
-              )}
-              <a href="/privacy" className="block rounded-xl px-3 py-2 text-sm">
-                Privacy
-              </a>
-              <a href="/terms" className="block rounded-xl px-3 py-2 text-sm">
-                Terms
-              </a>
-            </div>
           )}
-        </header>
-
-        {!subscribed && meLoaded && (
-          <div className="px-3 pointer-events-none">
-            <div className="tp-glass pointer-events-auto mx-auto flex w-full max-w-md flex-col gap-2 rounded-2xl px-3.5 py-2.5 shadow-lg sm:flex-row sm:items-center sm:justify-between">
-              <p className="text-[11px] font-semibold leading-snug text-zinc-100">
-                {nearbyCount > 0
-                  ? `${nearbyCount} active trooper${
-                      nearbyCount === 1 ? "" : "s"
-                    } near you — Unlock live locations with Pro`
-                  : activeCount > 0
-                    ? `${activeCount} active trooper${
-                        activeCount === 1 ? "" : "s"
-                      } — Unlock live locations with Pro`
-                    : "Unlock live trooper locations with Pro ($5.99/mo)"}
-              </p>
-              <button
-                type="button"
-                onClick={() => void startCheckout()}
-                disabled={checkoutBusy}
-                className="w-full shrink-0 rounded-full bg-sky-400 px-2.5 py-1.5 text-[11px] font-extrabold text-zinc-950 disabled:opacity-60 sm:w-auto"
-              >
-                {checkoutBusy ? "…" : "Unlock Pro ($5.99/mo)"}
-              </button>
-            </div>
-          </div>
-        )}
-
-        {toast && (
-          <div className="flex justify-center px-4 pointer-events-none">
-            <div className="rounded-full bg-zinc-100 px-4 py-2 text-sm font-medium text-zinc-900 shadow-xl">
-              {toast}
-            </div>
-          </div>
-        )}
-      </div>
+        </div>
       )}
 
       {navLive && toast && (
@@ -1109,7 +1096,8 @@ export default function TrooperPingApp() {
         !gps.dismissed &&
         !gps.tracking &&
         !pinDrop &&
-        sheetSnap !== "expanded" && (
+        !searchOpen &&
+        !navLive && (
           <GpsPromptCard
             mode="enable"
             onEnable={requestLiveGps}
@@ -1160,158 +1148,132 @@ export default function TrooperPingApp() {
         />
       )}
 
-      {/* Right-edge floating controls */}
-      <div
-        className={`pointer-events-none absolute right-3 z-20 flex -translate-y-1/2 flex-col items-end gap-2 pr-[var(--tp-safe-right)] ${
-          pinDrop ? "top-[38%]" : "top-1/2"
-        }`}
-      >
-        <div className="tp-glass pointer-events-auto flex flex-col overflow-visible rounded-full shadow-lg">
-          <button
-            type="button"
-            aria-label="Map style and layers"
-            onClick={() => setLayersOpen((v) => !v)}
-            className="relative flex h-11 w-11 items-center justify-center"
-          >
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden>
-              <path d="M12 3l9 5-9 5-9-5 9-5z" stroke="currentColor" strokeWidth="1.8" />
-              <path d="M3 12l9 5 9-5" stroke="currentColor" strokeWidth="1.8" />
-              <path d="M3 16l9 5 9-5" stroke="currentColor" strokeWidth="1.8" />
-            </svg>
-            {showCameras && cameras.length > 0 && (
-              <span className="absolute -right-1 -top-1 min-w-[18px] rounded-full bg-sky-400 px-1 text-[9px] font-black leading-4 text-zinc-950">
-                {cameras.length > 99 ? "99+" : cameras.length}
-              </span>
-            )}
-          </button>
-          <button
-            type="button"
-            aria-label="Recenter on GPS"
-            onClick={() => {
-              if (pinDrop) {
-                snapPinToMe();
-                return;
-              }
-              requestLiveGps();
-            }}
-            disabled={gps.tracking && userPos == null}
-            className={`flex h-11 w-11 items-center justify-center border-t border-white/10 ${
-              followUser ? "text-sky-400" : ""
+      {(!navLive || navChromeOpen) && !searchOpen && (
+        <>
+          <div
+            className={`pointer-events-none absolute right-3 z-20 flex -translate-y-1/2 flex-col items-end gap-2 pr-[var(--tp-safe-right)] ${
+              pinDrop ? "top-[38%]" : "top-1/2"
             }`}
           >
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden>
-              <circle cx="12" cy="12" r="3.2" fill="currentColor" />
-              <path
-                d="M12 3v3M12 18v3M3 12h3M18 12h3"
-                stroke="currentColor"
-                strokeWidth="1.8"
-                strokeLinecap="round"
-              />
-              <circle cx="12" cy="12" r="7.5" stroke="currentColor" strokeWidth="1.8" />
-            </svg>
-          </button>
-        </div>
-
-        {layersOpen && (
-          <div className="tp-glass pointer-events-auto w-44 rounded-2xl p-2 shadow-xl">
-            {(
-              [
-                ["day", "Day"],
-                ["night", "Night"],
-                ["satellite", "Satellite"],
-              ] as const
-            ).map(([id, label]) => (
-              <button
-                key={id}
-                type="button"
-                onClick={() => applyMapStyle(id)}
-                className={`mb-1 block w-full rounded-xl px-3 py-2 text-left text-xs font-bold ${
-                  mapStyle === id ? "bg-white/15" : ""
-                }`}
-              >
-                {label}
-              </button>
-            ))}
             <button
               type="button"
-              onClick={() => void toggleCameras()}
-              className={`mt-1 block w-full rounded-xl px-3 py-2 text-left text-xs font-bold ${
-                showCameras ? "bg-sky-500/20 text-sky-100" : ""
+              aria-label="Compass and heading"
+              onClick={() => void onCompassTap()}
+              className={`tp-glass tp-edge-btn pointer-events-auto flex flex-col items-center rounded-2xl px-2 py-1.5 shadow-lg ${
+                headingUp ? "ring-2 ring-sky-400/70" : ""
               }`}
             >
-              {camerasLoading
-                ? "Loading cameras…"
-                : showCameras
-                  ? `DOT cameras on · ${cameras.length}`
-                  : `DOT cameras · ${CAMERA_STATE_COUNT} states`}
+              <span className="relative flex h-8 w-8 items-center justify-center">
+                <span
+                  className="absolute inset-0 rounded-full"
+                  style={{ transform: `rotate(${-needleRotation}deg)` }}
+                >
+                  <span className="absolute left-1/2 top-0.5 h-2 w-0.5 -translate-x-1/2 rounded-full bg-red-400" />
+                  <span className="absolute bottom-0.5 left-1/2 h-2 w-0.5 -translate-x-1/2 rounded-full bg-white/70" />
+                </span>
+                <span className="text-[10px] font-black">N</span>
+              </span>
+              <span className="text-[10px] font-extrabold">Compass</span>
+            </button>
+            <button
+              type="button"
+              aria-label="Recenter GPS"
+              onClick={() => {
+                if (pinDrop) {
+                  snapPinToMe();
+                  return;
+                }
+                requestLiveGps();
+              }}
+              disabled={gps.tracking && userPos == null}
+              className={`tp-glass tp-edge-btn pointer-events-auto flex flex-col items-center rounded-2xl px-2 py-1.5 shadow-lg ${
+                followUser ? "text-sky-300" : ""
+              }`}
+            >
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden>
+                <circle cx="12" cy="12" r="3.2" fill="currentColor" />
+                <path
+                  d="M12 3v3M12 18v3M3 12h3M18 12h3"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                />
+                <circle cx="12" cy="12" r="7.5" stroke="currentColor" strokeWidth="1.8" />
+              </svg>
+              <span className="mt-0.5 text-[10px] font-extrabold">Recenter</span>
             </button>
           </div>
-        )}
 
-        <button
-          type="button"
-          aria-label="Compass and heading"
-          onClick={() => void onCompassTap()}
-          className={`tp-glass pointer-events-auto relative flex h-12 w-12 items-center justify-center rounded-full shadow-lg ${
-            headingUp ? "ring-2 ring-sky-400/70" : ""
-          }`}
-        >
-          <span
-            className="absolute inset-1 rounded-full"
-            style={{ transform: `rotate(${-needleRotation}deg)` }}
-          >
-            <span className="absolute left-1/2 top-1 h-2 w-0.5 -translate-x-1/2 rounded-full bg-red-400" />
-            <span className="absolute bottom-1 left-1/2 h-2 w-0.5 -translate-x-1/2 rounded-full bg-white/70" />
-          </span>
-          <span className="text-[10px] font-black">N</span>
-        </button>
-      </div>
+          {!pinDrop && (
+            <button
+              type="button"
+              aria-label="Layers"
+              onClick={() => {
+                setSearchOpen(false);
+                setLayersOpen(true);
+              }}
+              className="tp-glass pointer-events-auto absolute left-3 z-20 flex items-center gap-1.5 rounded-full px-3 py-2 text-[12px] font-extrabold shadow-lg"
+              style={{
+                bottom: navLive
+                  ? "calc(var(--tp-nav-chrome) + var(--tp-safe-bottom) + 10px)"
+                  : "calc(var(--tp-sheet-collapsed) + var(--tp-safe-bottom) + 10px)",
+                marginLeft: "var(--tp-safe-left)",
+              }}
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden>
+                <path d="M12 3l9 5-9 5-9-5 9-5z" stroke="currentColor" strokeWidth="1.8" />
+                <path d="M3 12l9 5 9-5" stroke="currentColor" strokeWidth="1.8" />
+                <path d="M3 16l9 5 9-5" stroke="currentColor" strokeWidth="1.8" />
+              </svg>
+              Layers
+              {showCameras && visibleCameras.length > 0 && (
+                <span className="rounded-full bg-sky-400 px-1.5 text-[10px] font-black text-zinc-950">
+                  {visibleCameras.length > 99 ? "99+" : visibleCameras.length}
+                </span>
+              )}
+            </button>
+          )}
+        </>
+      )}
 
-      {/* Speedometer and voice toggle above the collapsed sheet */}
-      <div className="tp-speedo pointer-events-none absolute left-3 z-20 flex flex-col items-start gap-2 pl-[var(--tp-safe-left)]">
-        {subscribed && (
-          <VoiceAlertsToggle
-            enabled={proximity.voiceEnabled}
-            onToggle={proximity.toggleVoice}
-          />
-        )}
-        <Speedometer
-          mph={speedMph}
-          active={speedMph != null}
-          accuracyM={speedAccuracyM}
+      {!pinDrop &&
+        !navOpen &&
+        !layersOpen &&
+        !selectedPing &&
+        !selectedCamera &&
+        !selectedPlace && (
+        <MapSearchDock
+          searchOpen={searchOpen}
+          onSearchOpen={setSearchOpen}
+          searchQuery={searchQuery}
+          onSearchQuery={setSearchQuery}
+          searchResults={searchResults}
+          searchBusy={searchBusy}
+          searchError={searchError}
+          recentDestinations={recentDestinations}
+          origin={origin}
+          onRetrySearch={() => setSearchRetry((n) => n + 1)}
+          onPickPlace={flyToPlace}
+          onDirections={previewPlace}
+          onClearRecents={() => {
+            clearRecentDestinations();
+            setRecentDestinations([]);
+          }}
+          onReport={openReport}
         />
-      </div>
+      )}
 
-      {!pinDrop && !navOpen && !selectedPing && !selectedCamera && !selectedPlace && (
-      <MapBottomSheet
-        snap={sheetSnap}
-        onSnap={setSheetSnap}
-        status={status}
-        pingCount={pings.length}
-        nearbyCount={nearbyCount > 0 ? nearbyCount : activeCount}
-        cameraCount={cameras.length}
+      <LayersSheet
+        open={layersOpen && !pinDrop}
+        onClose={() => setLayersOpen(false)}
+        mapStyle={mapStyle}
+        onMapStyle={applyMapStyle}
         showCameras={showCameras}
         camerasLoading={camerasLoading}
-        subscribed={subscribed}
-        pings={subscribed ? pings : []}
-        cameras={cameras}
-        origin={origin}
-        searchQuery={searchQuery}
-        onSearchQuery={setSearchQuery}
-        searchResults={searchResults}
-        searchBusy={searchBusy}
-        searchError={searchError}
-        recentDestinations={recentDestinations}
-        onRetrySearch={() => setSearchRetry((n) => n + 1)}
-        onPickPlace={flyToPlace}
-        onDirections={previewPlace}
-        onClearRecents={() => {
-          clearRecentDestinations();
-          setRecentDestinations([]);
-        }}
-        onPickPing={flyToPing}
-        onPickCamera={flyToCamera}
-        onReport={openReport}
+        cameras={visibleCameras}
+        cameraCount={visibleCameras.length}
+        cameraStateFilter={cameraStateFilter}
+        onCameraStateFilter={applyCameraStateFilter}
         onToggleCameras={() => void toggleCameras()}
         onNearbyCams={() => {
           const pos = userPos || center;
@@ -1327,12 +1289,23 @@ export default function TrooperPingApp() {
           }
           camerasFlewRef.current = true;
           lastCameraViewport.current = "";
+          if (!showCameras) setShowCameras(true);
         }}
-        onSubscribe={() => setPaywallOpen(true)}
-        onManageBilling={() => void openBillingPortal()}
+        onPickCamera={flyToCamera}
         cameraCredits={cameraCredits}
+        voiceEnabled={proximity.voiceEnabled}
+        onToggleVoice={proximity.toggleVoice}
+        subscribed={subscribed}
+        nearbyCount={nearbyCount > 0 ? nearbyCount : activeCount}
+        pings={subscribed ? pings : []}
+        origin={origin}
+        onPickPing={flyToPing}
+        onSubscribe={() => {
+          setLayersOpen(false);
+          setPaywallOpen(true);
+        }}
+        onManageBilling={() => void openBillingPortal()}
       />
-      )}
 
       {!pinDrop && !navOpen && (
         <FeatureCard
@@ -1382,6 +1355,10 @@ export default function TrooperPingApp() {
           showRecenter={!followUser || nav.overview}
           arrived={nav.phase === "arrived"}
           routeAlertCount={subscribed ? corridorIds.length : 0}
+          speedMph={speedMph}
+          speedAccuracyM={speedAccuracyM}
+          chromeOpen={navChromeOpen}
+          onToggleChrome={() => setNavChromeOpen((open) => !open)}
           onToggleVoice={nav.toggleVoice}
           onOverview={() => {
             if (!followUser || nav.overview) {
@@ -1393,6 +1370,10 @@ export default function TrooperPingApp() {
             }
             nav.setOverview(true);
             setFollowUser(false);
+          }}
+          onOpenLayers={() => {
+            setNavChromeOpen(true);
+            setLayersOpen(true);
           }}
           onReport={openReport}
           onEnd={nav.close}

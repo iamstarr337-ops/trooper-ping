@@ -36,7 +36,7 @@ export default function FeatureCard({
   if (!ping && !camera && !place) return null;
 
   return (
-    <div className="pointer-events-none absolute inset-x-0 bottom-0 z-40 flex justify-center px-3 pb-[calc(var(--tp-safe-bottom)+10px)]">
+    <div className="pointer-events-none absolute inset-x-0 bottom-0 z-40 flex justify-center px-3 pb-[calc(var(--tp-sheet-collapsed)+var(--tp-safe-bottom)+8px)]">
       <div className="tp-glass tp-feature-card pointer-events-auto w-full max-w-md rounded-[24px] p-4 shadow-2xl">
         <div className="mb-2 flex items-start justify-between gap-3">
           <div className="min-w-0">

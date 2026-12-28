@@ -78,6 +78,7 @@ interface MapViewProps {
   onSelectPing?: (ping: Ping) => void;
   onSelectCamera?: (camera: Camera) => void;
   onUserPan?: () => void;
+  onMapTap?: () => void;
   onVisibleCameraCount?: (count: number) => void;
   pinDrop?: boolean;
   pinAnchor?: PinAnchor | null;
@@ -384,6 +385,7 @@ export default function MapView({
   onSelectPing,
   onSelectCamera,
   onUserPan,
+  onMapTap,
   onVisibleCameraCount,
   pinDrop = false,
   pinAnchor = null,
@@ -409,6 +411,7 @@ export default function MapView({
   const onSelectCameraRef = useRef(onSelectCamera);
   const onVisibleCountRef = useRef(onVisibleCameraCount);
   const onUserPanRef = useRef(onUserPan);
+  const onMapTapRef = useRef(onMapTap);
   const onPinChangeRef = useRef(onPinChange);
   const onLongPressRef = useRef(onLongPress);
   const onSelectNavRouteRef = useRef(onSelectNavRoute);
@@ -579,6 +582,7 @@ export default function MapView({
   onSelectCameraRef.current = onSelectCamera;
   onVisibleCountRef.current = onVisibleCameraCount;
   onUserPanRef.current = onUserPan;
+  onMapTapRef.current = onMapTap;
   onPinChangeRef.current = onPinChange;
   onLongPressRef.current = onLongPress;
   onSelectNavRouteRef.current = onSelectNavRoute;
@@ -684,11 +688,24 @@ export default function MapView({
 
     map.on("click", (event) => {
       if (swallowClickRef.current) return;
-      if (!pinDropRef.current) return;
-      map.easeTo({
-        center: [event.lngLat.lng, event.lngLat.lat],
-        duration: 320,
-      });
+      if (pinDropRef.current) {
+        map.easeTo({
+          center: [event.lngLat.lng, event.lngLat.lat],
+          duration: 320,
+        });
+        return;
+      }
+      const cameraLayers = ["tp-camera-clusters", "tp-camera-point"].filter(
+        (id) => map.getLayer(id)
+      );
+      if (
+        cameraLayers.length > 0 &&
+        map.queryRenderedFeatures(event.point, { layers: cameraLayers }).length >
+          0
+      ) {
+        return;
+      }
+      onMapTapRef.current?.();
     });
 
     const canvasContainer = map.getCanvasContainer();
@@ -858,8 +875,8 @@ export default function MapView({
       type: "geojson",
       data,
       cluster: true,
-      clusterRadius: 46,
-      clusterMaxZoom: 13,
+      clusterRadius: 48,
+      clusterMaxZoom: 11,
     });
     map.addLayer({
       id: "tp-camera-clusters",

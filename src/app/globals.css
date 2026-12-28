@@ -9,7 +9,7 @@
   --tp-safe-bottom: env(safe-area-inset-bottom, 0px);
   --tp-safe-left: env(safe-area-inset-left, 0px);
   --tp-safe-right: env(safe-area-inset-right, 0px);
-  --tp-sheet-collapsed: 168px;
+  --tp-sheet-collapsed: 76px;
   --tp-keyboard-inset: 0px;
 }
 
@@ -180,13 +180,13 @@ body {
   bottom: calc(var(--tp-sheet-collapsed) + var(--tp-safe-bottom) + 12px);
 }
 
-/* Below the header, clear of the right-edge map controls and the GPS card. */
+/* Below the slim brand chip, clear of the right-edge map controls. */
 .tp-alert-card {
   position: absolute;
   z-index: 28;
   left: max(12px, var(--tp-safe-left));
   right: max(12px, var(--tp-safe-right));
-  top: calc(var(--tp-safe-top) + 4.2rem);
+  top: calc(var(--tp-safe-top) + 3.4rem);
   max-width: 26rem;
   pointer-events: none;
 }
@@ -204,19 +204,17 @@ body {
 
 @media (max-height: 520px) {
   .tp-alert-card {
-    top: calc(var(--tp-safe-top) + 3.7rem);
+    top: calc(var(--tp-safe-top) + 3.1rem);
     right: calc(64px + var(--tp-safe-right));
   }
 }
 
-/* Below the header and Lite banner, clear of the right-edge map controls. */
 .tp-gps-card {
   position: absolute;
   z-index: 35;
   left: max(12px, var(--tp-safe-left));
-  right: calc(64px + var(--tp-safe-right));
-  top: calc(var(--tp-safe-top) + 9.25rem);
-  max-width: 20.5rem;
+  top: calc(var(--tp-safe-top) + 3.35rem);
+  max-width: min(20.5rem, calc(100% - 5.5rem));
   pointer-events: auto;
 }
 
@@ -224,7 +222,7 @@ body {
   .tp-gps-card {
     top: auto;
     bottom: calc(var(--tp-sheet-collapsed) + var(--tp-safe-bottom) + 12px);
-    left: calc(var(--tp-safe-left) + 96px);
+    left: calc(var(--tp-safe-left) + 12px);
     right: calc(64px + var(--tp-safe-right));
   }
 }
@@ -339,17 +337,32 @@ body {
   overflow-y: auto;
 }
 
-.tp-search-dropdown {
+.tp-search-dock {
+  bottom: var(--tp-keyboard-inset, 0px);
+}
+
+.tp-search-sheet {
   max-height: min(
-    16rem,
+    52dvh,
     calc(
       100dvh - var(--tp-safe-top) - var(--tp-safe-bottom) - var(--tp-keyboard-inset, 0px) -
-        12rem
+        7.5rem
     )
   );
 }
 
-.tp-sheet {
+.tp-search-dropdown {
+  max-height: min(
+    42dvh,
+    calc(
+      100dvh - var(--tp-safe-top) - var(--tp-safe-bottom) - var(--tp-keyboard-inset, 0px) -
+        10rem
+    )
+  );
+}
+
+.tp-sheet,
+.tp-layers-sheet {
   bottom: var(--tp-keyboard-inset, 0px);
   max-height: calc(100dvh - var(--tp-safe-top));
 }
@@ -360,13 +373,16 @@ body {
 
 .tp-nav-active .tp-speedo,
 .tp-nav-preview-open .tp-speedo {
-  bottom: calc(var(--tp-nav-chrome, 196px) + var(--tp-safe-bottom) + 8px);
+  bottom: calc(var(--tp-nav-chrome, 148px) + var(--tp-safe-bottom) + 8px);
 }
 
 .tp-nav-active .maplibregl-ctrl-bottom-left,
 .tp-nav-active .maplibregl-ctrl-bottom-right,
 .tp-nav-preview-open .maplibregl-ctrl-bottom-left,
 .tp-nav-preview-open .maplibregl-ctrl-bottom-right {
-  bottom: calc(var(--tp-nav-chrome, 196px) + var(--tp-safe-bottom) + 8px) !important;
+  bottom: calc(var(--tp-nav-chrome, 148px) + var(--tp-safe-bottom) + 8px) !important;
 }
 
+.tp-edge-btn {
+  min-width: 4.6rem;
+}
