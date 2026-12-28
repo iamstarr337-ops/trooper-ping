@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { MapPin } from "lucide-react";
 import type { PlaceResult } from "@/lib/places";
 import { formatDistanceMiles } from "@/lib/places";
 import { distanceKm } from "@/lib/geo";
@@ -173,9 +174,10 @@ export default function MapSearchDock({
               onClick={onReport}
               data-testid="report-trooper"
               aria-label="Ping A Trooper Sighting"
-              className="shrink-0 whitespace-nowrap rounded-2xl bg-gradient-to-b from-sky-400 to-sky-600 px-3.5 py-2.5 text-[13px] font-extrabold text-zinc-950 shadow-[0_8px_28px_rgba(14,165,233,0.4)]"
+              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-2xl bg-gradient-to-b from-sky-400 to-sky-600 px-3.5 py-2.5 text-[13px] font-extrabold text-zinc-950 shadow-[0_8px_28px_rgba(14,165,233,0.4)]"
             >
-              📍 Ping
+              <MapPin size={16} strokeWidth={2} aria-hidden />
+              Ping
             </button>
           )}
         </div>

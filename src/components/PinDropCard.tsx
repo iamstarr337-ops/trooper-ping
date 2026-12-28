@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { distanceKm } from "@/lib/geo";
 import { MAX_NOTE_LENGTH, type PingType } from "@/lib/types";
 import { formatCoordinateLabel } from "@/lib/reversePlace";
+import { Car, Gauge, MapPin } from "lucide-react";
 
 const REVERSE_DEBOUNCE_MS = 500;
 const AWAY_FROM_GPS_KM = 0.05;
@@ -156,10 +157,15 @@ export default function PinDropCard({
             data-testid="pin-drop-success"
             className="tp-glass rounded-[24px] px-4 py-4 shadow-2xl"
           >
-            <p className="text-base font-extrabold tracking-tight">
-              {type === "speed_check"
-                ? "Speed check dropped"
-                : "📍 Trooper pin dropped"}
+            <p className="inline-flex items-center gap-1.5 text-base font-extrabold tracking-tight">
+              {type === "speed_check" ? (
+                "Speed check dropped"
+              ) : (
+                <>
+                  <MapPin size={18} strokeWidth={2} aria-hidden />
+                  Trooper pin dropped
+                </>
+              )}
             </p>
             <p className="mt-1 truncate text-sm text-zinc-200">{doneLabel}</p>
             <p className="mt-0.5 font-mono text-[11px] text-zinc-400">
@@ -174,9 +180,12 @@ export default function PinDropCard({
             className="tp-glass rounded-[24px] px-3.5 pb-3 pt-3 shadow-2xl"
           >
             <div className="flex items-center gap-2.5">
-              <span className="text-[26px] leading-none" aria-hidden>
-                📍
-              </span>
+              <MapPin
+                size={26}
+                strokeWidth={2}
+                className="shrink-0 text-rose-400"
+                aria-hidden
+              />
               <div className="min-w-0 flex-1">
                 <p
                   data-testid="pin-drop-label"
@@ -219,38 +228,41 @@ export default function PinDropCard({
                 data-testid="ping-type-moving"
                 aria-pressed={type === "moving"}
                 onClick={() => setType("moving")}
-                className={`rounded-2xl border px-1.5 py-3 text-[12px] font-bold leading-tight ${
+                className={`inline-flex items-center justify-center gap-1 rounded-2xl border px-1.5 py-3 text-[12px] font-bold leading-tight ${
                   type === "moving"
                     ? "border-orange-300 bg-orange-500/25 text-orange-100"
                     : "border-white/10 bg-black/20 text-zinc-300"
                 }`}
               >
-                🚗 Moving
+                <Car size={16} strokeWidth={2} aria-hidden />
+                Moving
               </button>
               <button
                 type="button"
                 data-testid="ping-type-parked"
                 aria-pressed={type === "parked"}
                 onClick={() => setType("parked")}
-                className={`rounded-2xl border px-1.5 py-3 text-[12px] font-bold leading-tight ${
+                className={`inline-flex items-center justify-center gap-1 rounded-2xl border px-1.5 py-3 text-[12px] font-bold leading-tight ${
                   type === "parked"
                     ? "border-red-300 bg-red-500/25 text-red-100"
                     : "border-white/10 bg-black/20 text-zinc-300"
                 }`}
               >
-                📍 Parked
+                <MapPin size={16} strokeWidth={2} aria-hidden />
+                Parked
               </button>
               <button
                 type="button"
                 data-testid="ping-type-speed-check"
                 aria-pressed={type === "speed_check"}
                 onClick={() => setType("speed_check")}
-                className={`rounded-2xl border px-1.5 py-3 text-[12px] font-bold leading-tight ${
+                className={`inline-flex items-center justify-center gap-1 rounded-2xl border px-1.5 py-3 text-[12px] font-bold leading-tight ${
                   type === "speed_check"
                     ? "border-amber-300 bg-amber-500/25 text-amber-100"
                     : "border-white/10 bg-black/20 text-zinc-300"
                 }`}
               >
+                <Gauge size={16} strokeWidth={2} aria-hidden />
                 Speed Check
               </button>
             </div>

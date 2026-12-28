@@ -155,19 +155,12 @@ body {
 }
 
 .tp-place-marker {
-  width: 22px;
-  height: 30px;
-}
-
-.tp-place-pin {
-  width: 18px;
-  height: 18px;
-  margin: 0 auto;
-  border-radius: 999px 999px 999px 0;
-  transform: rotate(-45deg);
-  background: #10b981;
-  border: 2px solid #fff;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+  width: 28px;
+  height: 28px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  filter: drop-shadow(0 4px 12px rgba(0, 0, 0, 0.35));
 }
 
 .maplibregl-canvas-container {

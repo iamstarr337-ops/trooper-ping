@@ -1,6 +1,7 @@
 "use client";
 
 import { formatEtaClock, formatNavDistance, formatNavDuration } from "@/lib/navFormat";
+import { MapPin } from "lucide-react";
 import Speedometer from "./Speedometer";
 
 interface NavTripBarProps {
@@ -93,9 +94,10 @@ export default function NavTripBar({
               onClick={onReport}
               data-testid="nav-report-trooper"
               aria-label="Ping A Trooper Sighting"
-              className="shrink-0 rounded-2xl bg-gradient-to-b from-sky-400 to-sky-600 px-2.5 py-2 text-[12px] font-extrabold text-zinc-950"
+              className="inline-flex shrink-0 items-center gap-1 rounded-2xl bg-gradient-to-b from-sky-400 to-sky-600 px-2.5 py-2 text-[12px] font-extrabold text-zinc-950"
             >
-              📍 Ping
+              <MapPin size={16} strokeWidth={2} aria-hidden />
+              Ping
             </button>
           )}
           {arrived ? (

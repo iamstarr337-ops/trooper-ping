@@ -28,6 +28,8 @@ import {
   type MapStyleId,
 } from "@/lib/mapStyles";
 import "maplibre-gl/dist/maplibre-gl.css";
+import { renderToStaticMarkup } from "react-dom/server";
+import { Gauge, MapPin, Shield } from "lucide-react";
 
 const CAMERA_BOUNDS_PAD = 0.1;
 const CAMERA_REFRESH_DEBOUNCE_MS = 175;
@@ -119,16 +121,12 @@ function pingMarkerEl(ping: Ping, opacity: number): HTMLDivElement {
   el.className = "tp-ping-marker";
   el.style.opacity = String(opacity);
   const glyph = speedCheck
-    ? `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-        <circle cx="12" cy="13" r="2.4" fill="#fff"/>
-        <path d="M12 13l6-4" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/>
-        <path d="M6.2 16.2a7.2 7.2 0 0 1 11.6-6.4" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/>
-        <path d="M8.4 17.6a4.4 4.4 0 0 1 7.2-3.8" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/>
-      </svg>`
-    : `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-        <path d="M12 3l8 4v5c0 5-3.4 8.4-8 9-4.6-.6-8-4-8-9V7l8-4z" fill="#fff"/>
-        <circle cx="12" cy="11" r="2.2" fill="${color}"/>
-      </svg>`;
+    ? renderToStaticMarkup(
+        <Gauge size={15} strokeWidth={2} color="#fff" aria-hidden />
+      )
+    : renderToStaticMarkup(
+        <Shield size={14} strokeWidth={2} color="#fff" aria-hidden />
+      );
   el.innerHTML = `<div class="tp-ping-marker-core" style="background:${color}">
     ${glyph}
   </div>`;
@@ -160,7 +158,15 @@ function paintUserCone(
 function placeMarkerEl(): HTMLDivElement {
   const el = document.createElement("div");
   el.className = "tp-place-marker";
-  el.innerHTML = `<div class="tp-place-pin"></div>`;
+  el.innerHTML = renderToStaticMarkup(
+    <MapPin
+      size={28}
+      strokeWidth={2}
+      color="#ffffff"
+      fill="#10b981"
+      aria-hidden
+    />
+  );
   return el;
 }
 
@@ -1223,16 +1229,14 @@ export default function MapView({
       {pinDrop && (
         <div className="tp-pin-anchor" data-testid="pin-drop-target" aria-hidden>
           <div className={`tp-pin-float ${pinLifted ? "is-up" : ""}`}>
-            <svg width="46" height="56" viewBox="0 0 46 56" className="block">
-              <path
-                d="M23 1.5c-10.2 0-18.5 8.1-18.5 18.1 0 12.6 18.5 36.4 18.5 36.4s18.5-23.8 18.5-36.4C41.5 9.6 33.2 1.5 23 1.5z"
-                fill="#e11d48"
-                stroke="#fff"
-                strokeWidth="2.5"
-              />
-              <circle cx="23" cy="19.2" r="6.2" fill="#fff" />
-              <circle cx="23" cy="19.2" r="2.4" fill="#e11d48" />
-            </svg>
+            <MapPin
+              size={52}
+              strokeWidth={2}
+              color="#ffffff"
+              fill="#e11d48"
+              className="block"
+              aria-hidden
+            />
           </div>
           <div className={`tp-pin-shadow ${pinLifted ? "is-up" : ""}`} />
         </div>

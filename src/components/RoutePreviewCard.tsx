@@ -7,6 +7,7 @@ import {
   formatTrafficBadge,
 } from "@/lib/navFormat";
 import type { NavRoute } from "@/lib/navigation";
+import { X } from "lucide-react";
 
 interface RoutePreviewCardProps {
   destinationName: string;
@@ -70,9 +71,9 @@ export default function RoutePreviewCard({
             type="button"
             onClick={onClose}
             aria-label="Close route preview"
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/10 text-lg leading-none"
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/10"
           >
-            ×
+            <X size={18} strokeWidth={2} aria-hidden />
           </button>
         </div>
 

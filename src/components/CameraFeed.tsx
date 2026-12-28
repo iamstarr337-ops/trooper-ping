@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { X } from "lucide-react";
 import type { Camera } from "@/lib/cameras/types";
 import {
   cameraNeedsResolve,
@@ -533,10 +534,10 @@ export default function CameraFeed({ camera }: { camera: Camera }) {
                 <button
                   type="button"
                   onClick={closeLightbox}
-                  className={`${FEED_BTN} min-w-[32px] px-2 text-base leading-none`}
+                  className={`${FEED_BTN} inline-flex min-w-[32px] items-center justify-center px-2`}
                   aria-label="Close fullscreen"
                 >
-                  ✕
+                  <X size={16} strokeWidth={2} aria-hidden />
                 </button>
               </div>
             </div>
