@@ -26,7 +26,8 @@ export async function fetchMissouriCameras(): Promise<Camera[]> {
     if (lat == null || lng == null) return;
     const slug = cleanText(row.location) || String(index);
     const name = slug.replace(/_/g, " ");
-    const stream = row.html && row.html.includes(".m3u8") ? row.html : null;
+    const stream =
+      row.html && /^https?:\/\//i.test(row.html) ? row.html : null;
     out.push({
       id: `mo-${index}-${slug.replace(/[^\w.-]+/g, "_")}`,
       state: "MO",

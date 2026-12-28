@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import type { Camera } from "@/lib/cameras/types";
+import { CAMERA_STATE_COUNT, type Camera } from "@/lib/cameras/types";
 import { pingFreshnessAt, pingTypeLabel, type Ping } from "@/lib/types";
 import type { PlaceResult } from "@/lib/places";
 import { formatDistanceMiles } from "@/lib/places";
@@ -440,7 +440,13 @@ export default function MapBottomSheet({
                   </div>
                   {!showCameras && (
                     <p className="px-1 py-3 text-center text-sm text-zinc-400">
-                      Turn on cameras to load live DOT feeds in view
+                      Turn on cameras to load live DOT feeds across{" "}
+                      {CAMERA_STATE_COUNT} states
+                    </p>
+                  )}
+                  {showCameras && (
+                    <p className="px-1 pb-1 text-[11px] text-zinc-500">
+                      Live DOT feeds · {CAMERA_STATE_COUNT} states
                     </p>
                   )}
                   {showCameras && sortedCameras.length === 0 && !camerasLoading && (
@@ -481,7 +487,7 @@ export default function MapBottomSheet({
                     })}
                   {showCameras && cameraCredits.length > 0 && (
                     <p className="px-1 pt-2 text-[10px] leading-snug text-zinc-500">
-                      Feeds: {cameraCredits.join(" · ")} · as-is, not affiliated
+                      Feeds: {cameraCredits.join(" · ")} · {CAMERA_STATE_COUNT} state DOTs · as-is, not affiliated
                     </p>
                   )}
                 </div>

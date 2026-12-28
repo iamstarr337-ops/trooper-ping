@@ -1,5 +1,7 @@
 "use client";
 
+import { CAMERA_STATE_COUNT } from "@/lib/cameras/types";
+
 interface PaywallModalProps {
   open: boolean;
   onClose: () => void;
@@ -55,7 +57,7 @@ export default function PaywallModal({
 
         <p className="text-sm text-zinc-400 mb-4 leading-relaxed">
           Lite stays free for the full map, places, compass, speedometer,
-          34-state DOT cameras, and reporting. Pro adds live trooper pins,
+          {CAMERA_STATE_COUNT}-state DOT cameras, and reporting. Pro adds live trooper pins,
           exact distances, and real-time alerts.
         </p>
 
@@ -69,7 +71,7 @@ export default function PaywallModal({
                 <span className="text-emerald-400">✓</span> Full map, places, compass &amp; speedometer
               </li>
               <li className="flex gap-2">
-                <span className="text-emerald-400">✓</span> 34-state DOT cameras &amp; reporting
+                <span className="text-emerald-400">✓</span> {CAMERA_STATE_COUNT}-state DOT cameras &amp; reporting
               </li>
             </ul>
           </div>

@@ -151,11 +151,9 @@ export async function fetchMississippiBubble(
   }
   const html = await res.text();
   const parsed = parseMsBubbleHtml(html);
-  const videoUrl =
-    parsed.videoUrl ?? `${BUBBLE_BASE}${id}`;
   const result = {
     snapshotUrl: parsed.snapshotUrl,
-    videoUrl,
+    videoUrl: parsed.videoUrl,
   };
   bubbleCache.set(id, { ...result, fetchedAt: Date.now() });
   return result;

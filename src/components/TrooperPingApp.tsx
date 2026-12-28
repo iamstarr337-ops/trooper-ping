@@ -43,6 +43,7 @@ import MapBottomSheet, { type SheetSnap } from "./MapBottomSheet";
 import type { Camera } from "@/lib/cameras/types";
 import {
   CAMERA_COVERAGE_OVERVIEW,
+  CAMERA_STATE_COUNT,
   isFarFromCameraStates,
 } from "@/lib/cameras/types";
 import type { CameraViewport } from "./MapView";
@@ -1242,7 +1243,7 @@ export default function TrooperPingApp() {
                 ? "Loading cameras…"
                 : showCameras
                   ? `DOT cameras on · ${cameras.length}`
-                  : "DOT cameras"}
+                  : `DOT cameras · ${CAMERA_STATE_COUNT} states`}
             </button>
           </div>
         )}

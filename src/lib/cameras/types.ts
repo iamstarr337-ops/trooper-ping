@@ -37,6 +37,8 @@ export const SUPPORTED_CAMERA_STATES = [
 
 export type CameraState = (typeof SUPPORTED_CAMERA_STATES)[number];
 
+export const CAMERA_STATE_COUNT = SUPPORTED_CAMERA_STATES.length;
+
 export interface Camera {
   id: string;
   state: CameraState;
