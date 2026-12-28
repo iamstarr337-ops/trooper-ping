@@ -1,5 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
-import { reverseArcgis, reverseMapbox, reverseNominatim } from "@/lib/geocode";
+import {
+  reverseArcgis,
+  reverseMapbox,
+  reverseNominatim,
+  reversePoiPlace,
+} from "@/lib/geocode";
 import { isValidLatLng } from "@/lib/geo";
 import { rateLimit } from "@/lib/rateLimit";
 import { formatCoordinateLabel } from "@/lib/reversePlace";
@@ -159,6 +164,33 @@ export async function GET(req: NextRequest) {
   }
 
   const coordinates = formatCoordinateLabel(lat, lng);
+  const wantsPoi = searchParams.get("poi") === "1";
+  if (wantsPoi) {
+    try {
+      const poi = await reversePoiPlace(lat, lng);
+      return NextResponse.json(
+        {
+          name: poi.name,
+          address: poi.address,
+          label: poi.name || poi.address || coordinates,
+          coordinates,
+          source: poi.source || "coordinates",
+        },
+        {
+          headers: {
+            "Cache-Control": "public, s-maxage=600, stale-while-revalidate=86400",
+          },
+        }
+      );
+    } catch {
+      return NextResponse.json({
+        name: null,
+        address: null,
+        ...coordinatePayload(lat, lng),
+      });
+    }
+  }
+
   try {
     const { label, source } = await lookupLabel(lat, lng);
     if (!label || !source) {

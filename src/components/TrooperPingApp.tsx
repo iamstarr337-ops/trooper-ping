@@ -55,6 +55,7 @@ import {
   type MapStyleId,
 } from "@/lib/mapStyles";
 import type { PlaceResult } from "@/lib/places";
+import { placeNeedsNameLookup } from "@/lib/poiIcons";
 import { distanceKm } from "@/lib/geo";
 import { useCompass } from "@/hooks/useCompass";
 import { Layers, LocateFixed } from "lucide-react";
@@ -136,7 +137,9 @@ export default function TrooperPingApp() {
   const [placeDrive, setPlaceDrive] = useState<PlaceDriveInfo | null>(null);
   const [placeDriveLoading, setPlaceDriveLoading] = useState(false);
   const [placeDriveError, setPlaceDriveError] = useState<string | null>(null);
+  const [placeNameLoading, setPlaceNameLoading] = useState(false);
   const pendingPlaceGo = useRef(false);
+  const placeLookupId = useRef<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [searchResults, setSearchResults] = useState<PlaceResult[]>([]);
   const [searchBusy, setSearchBusy] = useState(false);
@@ -991,6 +994,67 @@ export default function TrooperPingApp() {
   }, [selectedPlace, userPos]);
 
   useEffect(() => {
+    if (!selectedPlace) {
+      placeLookupId.current = null;
+      setPlaceNameLoading(false);
+      return;
+    }
+    const fromMap = selectedPlace.id.startsWith("poi-");
+    const needsName = placeNeedsNameLookup(selectedPlace);
+    const needsAddress = fromMap && !(selectedPlace.subtitle || "").trim();
+    if (!needsName && !needsAddress) {
+      setPlaceNameLoading(false);
+      return;
+    }
+    if (placeLookupId.current === selectedPlace.id) return;
+    placeLookupId.current = selectedPlace.id;
+    const placeId = selectedPlace.id;
+    const controller = new AbortController();
+    if (needsName) setPlaceNameLoading(true);
+    const params = new URLSearchParams({
+      lat: String(selectedPlace.lat),
+      lng: String(selectedPlace.lng),
+      poi: "1",
+    });
+    void fetch(`/api/places/reverse?${params.toString()}`, {
+      signal: controller.signal,
+    })
+      .then(async (res) => {
+        const data = (await res.json().catch(() => ({}))) as {
+          name?: string | null;
+          address?: string | null;
+        };
+        if (controller.signal.aborted) return;
+        setSelectedPlace((current) => {
+          if (!current || current.id !== placeId) return current;
+          const nextName =
+            needsName && typeof data.name === "string" && data.name.trim()
+              ? data.name.trim()
+              : current.name;
+          const nextAddress =
+            typeof data.address === "string" && data.address.trim()
+              ? data.address.trim()
+              : current.subtitle;
+          return {
+            ...current,
+            name: nextName || current.category || "Place",
+            subtitle: nextAddress || current.subtitle,
+            nameFromTile: current.nameFromTile || Boolean(data.name),
+          };
+        });
+      })
+      .catch(() => {
+        /* keep tile/category fallback */
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setPlaceNameLoading(false);
+      });
+    return () => {
+      controller.abort();
+    };
+  }, [selectedPlace]);
+
+  useEffect(() => {
     if (!selectedPlace || !userPos) {
       setPlaceDrive(null);
       setPlaceDriveLoading(false);
@@ -1386,9 +1450,11 @@ export default function TrooperPingApp() {
           driveLoading={placeDriveLoading}
           driveError={placeDriveError}
           gpsReady={Boolean(userPos)}
+          nameLoading={placeNameLoading}
           onGo={() => goToPlace(selectedPlace)}
           onClose={() => {
             pendingPlaceGo.current = false;
+            placeLookupId.current = null;
             setSelectedPlace(null);
           }}
         />
