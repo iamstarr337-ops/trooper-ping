@@ -186,6 +186,7 @@ export default function MapBottomSheet({
             <button
               type="button"
               onClick={onReport}
+              data-testid="report-trooper"
               className="shrink-0 rounded-2xl bg-gradient-to-b from-sky-400 to-sky-600 px-3 py-2.5 text-[12px] font-extrabold text-zinc-950 shadow-[0_8px_24px_rgba(14,165,233,0.35)]"
             >
               Report
@@ -287,6 +288,7 @@ export default function MapBottomSheet({
                       <button
                         type="button"
                         onClick={onReport}
+                        data-testid="report-trooper-lite"
                         className="mt-2 w-full rounded-2xl border border-white/15 bg-black/20 py-2.5 text-sm font-semibold"
                       >
                         Report Trooper
@@ -452,6 +454,7 @@ export default function MapBottomSheet({
             <button
               type="button"
               onClick={onReport}
+              data-testid="report-trooper-ping"
               className="w-full rounded-2xl bg-gradient-to-b from-sky-400 to-sky-600 py-3 text-sm font-extrabold text-zinc-950 shadow-[0_8px_28px_rgba(14,165,233,0.4)]"
             >
               Report Trooper Ping

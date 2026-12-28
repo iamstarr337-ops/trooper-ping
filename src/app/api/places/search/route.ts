@@ -3,12 +3,10 @@ import { isValidLatLng } from "@/lib/geo";
 import { rateLimit } from "@/lib/rateLimit";
 import {
   labelForCategory,
+  PLACES_USER_AGENT,
   placeDistanceKm,
   type PlaceResult,
 } from "@/lib/places";
-
-const PLACES_USER_AGENT =
-  "TrooperPing/1.0 (place search; +https://trooperping.com; support@trooperping.com)";
 
 function clientKey(req: NextRequest): string {
   const fwd = req.headers.get("x-forwarded-for");

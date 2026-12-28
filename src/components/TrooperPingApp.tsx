@@ -4,7 +4,8 @@ import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Ping, DEFAULT_RADIUS_KM } from "@/lib/types";
 import { estimateMph, type SpeedSample } from "@/lib/gpsSpeed";
-import ReportSheet from "./ReportSheet";
+import PinDropCard from "./PinDropCard";
+import type { PinAnchor } from "./MapView";
 import PaywallModal from "./PaywallModal";
 import Speedometer from "./Speedometer";
 import FeatureCard from "./FeatureCard";
@@ -51,7 +52,12 @@ export default function TrooperPingApp() {
   const [activeCount, setActiveCount] = useState(0);
   const [subscribed, setSubscribed] = useState(false);
   const [meLoaded, setMeLoaded] = useState(false);
-  const [reportOpen, setReportOpen] = useState(false);
+  const [pinDrop, setPinDrop] = useState(false);
+  const [pin, setPin] = useState<{ lat: number; lng: number } | null>(null);
+  const [pinAnchor, setPinAnchor] = useState<PinAnchor | null>(null);
+  const pinSeq = useRef(0);
+  const pinDropRef = useRef(false);
+  pinDropRef.current = pinDrop;
   const [paywallOpen, setPaywallOpen] = useState(false);
   const [checkoutBusy, setCheckoutBusy] = useState(false);
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
@@ -237,8 +243,10 @@ export default function TrooperPingApp() {
         const p = { lat: pos.coords.latitude, lng: pos.coords.longitude };
         setUserPos(p);
         setCenter(p);
-        setFlyTo({ ...p, zoom: 13 });
-        setFollowUser(true);
+        if (!pinDropRef.current) {
+          setFlyTo({ ...p, zoom: 13 });
+          setFollowUser(true);
+        }
         fetchPings(p.lat, p.lng, subscribed);
         setLocating(false);
       },
@@ -512,18 +520,20 @@ export default function TrooperPingApp() {
     }
   }
 
-  async function handleReport(data: {
+  async function handleDropPin(data: {
+    lat: number;
+    lng: number;
     type: "moving" | "parked";
     note?: string;
     anonymous: boolean;
+    label: string;
   }) {
-    const pos = userPos || center;
     const res = await fetch("/api/pings", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        lat: pos.lat,
-        lng: pos.lng,
+        lat: data.lat,
+        lng: data.lng,
         type: data.type,
         note: data.note,
         anonymous: data.anonymous,
@@ -539,13 +549,13 @@ export default function TrooperPingApp() {
       const j = await res.json().catch(() => ({}));
       throw new Error(j.error || "Report failed");
     }
-    showToast("Trooper ping submitted — thanks for helping the road!");
+    showToast(`Trooper pin dropped · ${data.label}`);
     if (!subscribed) {
       window.setTimeout(() => {
         showToast("Unlock live locations with Pro ($5.99/mo)");
       }, 3400);
     }
-    await fetchPings(pos.lat, pos.lng, subscribed);
+    await fetchPings(data.lat, data.lng, subscribed);
   }
 
   async function handleFlag(id: string) {
@@ -572,16 +582,110 @@ export default function TrooperPingApp() {
     }
   }
 
-  function openReport() {
-    if (!userPos) {
-      showToast("Enable location to report accurately");
-      locate();
+  const armPinDrop = useCallback(() => {
+    setFollowUser(false);
+    setHeadingUp(false);
+    setMenuOpen(false);
+    setLayersOpen(false);
+    setSelectedPing(null);
+    setSelectedCamera(null);
+    setSelectedPlace(null);
+    setPinDrop(true);
+  }, []);
+
+  const openReport = useCallback(() => {
+    armPinDrop();
+    pinSeq.current += 1;
+    if (userPos) {
+      setPin({ lat: userPos.lat, lng: userPos.lng });
+      setPinAnchor({
+        kind: "point",
+        lat: userPos.lat,
+        lng: userPos.lng,
+        seq: pinSeq.current,
+        minZoom: 15.5,
+      });
       return;
     }
-    setReportOpen(true);
-  }
+    setPin(null);
+    setPinAnchor({
+      kind: "center",
+      seq: pinSeq.current,
+      minZoom: 15.5,
+    });
+  }, [armPinDrop, userPos]);
+
+  const onMapLongPress = useCallback(
+    (lat: number, lng: number) => {
+      armPinDrop();
+      pinSeq.current += 1;
+      setPin({ lat, lng });
+      setPinAnchor({
+        kind: "point",
+        lat,
+        lng,
+        seq: pinSeq.current,
+      });
+    },
+    [armPinDrop]
+  );
+
+  const onPinChange = useCallback((lat: number, lng: number) => {
+    if (!pinDropRef.current) return;
+    setPin((prev) => {
+      if (
+        prev &&
+        Math.abs(prev.lat - lat) < 1e-7 &&
+        Math.abs(prev.lng - lng) < 1e-7
+      ) {
+        return prev;
+      }
+      return { lat, lng };
+    });
+  }, []);
+
+  const cancelPinDrop = useCallback(() => {
+    setPinDrop(false);
+    setPin(null);
+    setPinAnchor(null);
+  }, []);
+
+  const snapPinToMe = useCallback(() => {
+    const jump = (lat: number, lng: number) => {
+      pinSeq.current += 1;
+      setPin({ lat, lng });
+      setPinAnchor({
+        kind: "point",
+        lat,
+        lng,
+        seq: pinSeq.current,
+        minZoom: 15.5,
+      });
+    };
+    if (userPos) {
+      jump(userPos.lat, userPos.lng);
+      return;
+    }
+    if (!navigator.geolocation) {
+      showToast("Location unavailable — pan the map to the spot");
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const p = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+        setUserPos(p);
+        if (pinDropRef.current) jump(p.lat, p.lng);
+      },
+      () => showToast("Location unavailable — pan the map to the spot"),
+      { enableHighAccuracy: true, timeout: 12000, maximumAge: 5000 }
+    );
+  }, [showToast, userPos]);
 
   async function onCompassTap() {
+    if (pinDropRef.current) {
+      setHeadingUp(false);
+      return;
+    }
     if (permission === "needed" || permission === "unknown") {
       const ok = await requestPermission();
       if (!ok && permission === "needed") {
@@ -641,7 +745,9 @@ export default function TrooperPingApp() {
 
   return (
     <div
-      className={`relative h-full w-full overflow-hidden bg-[#0b0f17] text-zinc-100 ${themeClass}`}
+      className={`relative h-full w-full overflow-hidden bg-[#0b0f17] text-zinc-100 ${themeClass} ${
+        pinDrop ? "tp-pin-drop-active" : ""
+      }`}
     >
       {/* Map fills the true standalone viewport, including under the status bar. */}
       <div className="absolute inset-0">
@@ -660,6 +766,10 @@ export default function TrooperPingApp() {
           selectedPlace={selectedPlace}
           onSelectPing={flyToPing}
           onSelectCamera={flyToCamera}
+          pinDrop={pinDrop}
+          pinAnchor={pinAnchor}
+          onPinChange={onPinChange}
+          onLongPress={onMapLongPress}
           onUserPan={() => {
             setFollowUser(false);
           }}
@@ -778,7 +888,11 @@ export default function TrooperPingApp() {
       </div>
 
       {/* Right-edge floating controls */}
-      <div className="pointer-events-none absolute right-3 top-1/2 z-20 flex -translate-y-1/2 flex-col items-end gap-2 pr-[var(--tp-safe-right)]">
+      <div
+        className={`pointer-events-none absolute right-3 z-20 flex -translate-y-1/2 flex-col items-end gap-2 pr-[var(--tp-safe-right)] ${
+          pinDrop ? "top-[38%]" : "top-1/2"
+        }`}
+      >
         <div className="tp-glass pointer-events-auto flex flex-col overflow-visible rounded-full shadow-lg">
           <button
             type="button"
@@ -801,6 +915,10 @@ export default function TrooperPingApp() {
             type="button"
             aria-label="Recenter on GPS"
             onClick={() => {
+              if (pinDrop) {
+                snapPinToMe();
+                return;
+              }
               locate();
               setFollowUser(true);
             }}
@@ -878,7 +996,7 @@ export default function TrooperPingApp() {
       </div>
 
       {/* Speedometer above the collapsed sheet */}
-      <div className="pointer-events-none absolute left-3 z-20 bottom-[calc(var(--tp-sheet-collapsed)+var(--tp-safe-bottom)+12px)] pl-[var(--tp-safe-left)]">
+      <div className="tp-speedo pointer-events-none absolute left-3 z-20 pl-[var(--tp-safe-left)]">
         <Speedometer
           mph={speedMph}
           active={speedMph != null}
@@ -886,7 +1004,7 @@ export default function TrooperPingApp() {
         />
       </div>
 
-      {!selectedPing && !selectedCamera && !selectedPlace && (
+      {!pinDrop && !selectedPing && !selectedCamera && !selectedPlace && (
       <MapBottomSheet
         snap={sheetSnap}
         onSnap={setSheetSnap}
@@ -930,26 +1048,30 @@ export default function TrooperPingApp() {
       />
       )}
 
-      <FeatureCard
-        ping={selectedPing}
-        camera={selectedCamera}
-        place={selectedPlace}
-        distanceKm={selectedDistance}
-        onClose={() => {
-          setSelectedPing(null);
-          setSelectedCamera(null);
-          setSelectedPlace(null);
-        }}
-        onFlag={handleFlag}
-      />
+      {!pinDrop && (
+        <FeatureCard
+          ping={selectedPing}
+          camera={selectedCamera}
+          place={selectedPlace}
+          distanceKm={selectedDistance}
+          onClose={() => {
+            setSelectedPing(null);
+            setSelectedCamera(null);
+            setSelectedPlace(null);
+          }}
+          onFlag={handleFlag}
+        />
+      )}
 
-      <ReportSheet
-        open={reportOpen}
-        lat={(userPos || center).lat}
-        lng={(userPos || center).lng}
-        onClose={() => setReportOpen(false)}
-        onSubmit={handleReport}
-      />
+      {pinDrop && (
+        <PinDropCard
+          pin={pin}
+          userPos={userPos}
+          onMyLocation={snapPinToMe}
+          onCancel={cancelPinDrop}
+          onSubmit={handleDropPin}
+        />
+      )}
 
       <PaywallModal
         open={paywallOpen}
