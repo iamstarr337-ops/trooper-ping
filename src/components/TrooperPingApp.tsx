@@ -845,9 +845,13 @@ export default function TrooperPingApp() {
       setHeadingUp(false);
       return;
     }
-    if (permission === "needed" || permission === "unknown") {
+    if (
+      permission === "needed" ||
+      permission === "unknown" ||
+      permission === "denied"
+    ) {
       const ok = await requestPermission();
-      if (!ok && permission === "needed") {
+      if (!ok) {
         showToast("Compass permission needed for live heading");
       }
     }
