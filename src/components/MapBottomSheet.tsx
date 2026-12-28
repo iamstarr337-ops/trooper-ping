@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import type { Camera } from "@/lib/cameras/types";
-import type { Ping } from "@/lib/types";
+import { pingFreshnessAt, pingTypeLabel, type Ping } from "@/lib/types";
 import type { PlaceResult } from "@/lib/places";
 import { formatDistanceMiles } from "@/lib/places";
 import { distanceKm } from "@/lib/geo";
@@ -295,10 +295,10 @@ export default function MapBottomSheet({
                       >
                         <span>
                           <span className="block text-sm font-semibold">
-                            {ping.type === "moving" ? "Moving" : "Parked / Posted"}
+                            {pingTypeLabel(ping.type)}
                           </span>
                           <span className="text-[11px] text-zinc-400">
-                            {ageLabel(ping.createdAt)}
+                            {ageLabel(pingFreshnessAt(ping))}
                             {ping.anonymous ? " · anon" : ""}
                           </span>
                         </span>

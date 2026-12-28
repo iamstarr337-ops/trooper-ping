@@ -163,6 +163,35 @@ body {
   bottom: calc(var(--tp-sheet-collapsed) + var(--tp-safe-bottom) + 12px);
 }
 
+/* Below the header, clear of the right-edge map controls and the GPS card. */
+.tp-alert-card {
+  position: absolute;
+  z-index: 28;
+  left: max(12px, var(--tp-safe-left));
+  right: max(12px, var(--tp-safe-right));
+  top: calc(var(--tp-safe-top) + 4.2rem);
+  max-width: 26rem;
+  pointer-events: none;
+}
+
+.tp-alert-card > * {
+  pointer-events: auto;
+}
+
+@media (min-width: 640px) {
+  .tp-alert-card {
+    right: auto;
+    width: min(26rem, calc(100% - 5.5rem));
+  }
+}
+
+@media (max-height: 520px) {
+  .tp-alert-card {
+    top: calc(var(--tp-safe-top) + 3.7rem);
+    right: calc(64px + var(--tp-safe-right));
+  }
+}
+
 /* Below the header and Lite banner, clear of the right-edge map controls. */
 .tp-gps-card {
   position: absolute;
