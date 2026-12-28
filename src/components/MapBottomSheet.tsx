@@ -169,29 +169,19 @@ export default function MapBottomSheet({
         </button>
 
         <div className="px-3 pb-2">
-          <div className="flex items-center gap-2">
-            <label className="relative min-w-0 flex-1">
-              <span className="sr-only">Search places</span>
-              <input
-                type="search"
-                value={searchQuery}
-                onChange={(e) => onSearchQuery(e.target.value)}
-                onFocus={() => {
-                  if (snap === "collapsed") onSnap("half");
-                }}
-                placeholder="Search businesses, airports, cities"
-                className="w-full rounded-2xl border border-white/10 bg-black/20 px-3.5 py-2.5 text-sm outline-none placeholder:text-zinc-400 focus:ring-2 focus:ring-sky-400/50"
-              />
-            </label>
-            <button
-              type="button"
-              onClick={onReport}
-              data-testid="report-trooper"
-              className="shrink-0 rounded-2xl bg-gradient-to-b from-sky-400 to-sky-600 px-3 py-2.5 text-[12px] font-extrabold text-zinc-950 shadow-[0_8px_24px_rgba(14,165,233,0.35)]"
-            >
-              Report
-            </button>
-          </div>
+          <label className="relative block min-w-0">
+            <span className="sr-only">Search places</span>
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={(e) => onSearchQuery(e.target.value)}
+              onFocus={() => {
+                if (snap === "collapsed") onSnap("half");
+              }}
+              placeholder="Search businesses, airports, cities"
+              className="w-full rounded-2xl border border-white/10 bg-black/20 px-3.5 py-2.5 text-sm outline-none placeholder:text-zinc-400 focus:ring-2 focus:ring-sky-400/50"
+            />
+          </label>
           <p className="mt-1.5 truncate px-1 text-[11px] text-zinc-400">
             {status}
             {showCameras
@@ -206,7 +196,7 @@ export default function MapBottomSheet({
         </div>
 
         {snap !== "collapsed" && (
-          <div className="flex min-h-0 flex-1 flex-col px-3 pb-[calc(var(--tp-safe-bottom)+10px)]">
+          <div className="flex min-h-0 flex-1 flex-col px-3 pb-2">
             {searchQuery.trim().length >= 2 && (
               <div className="mb-2 max-h-40 overflow-y-auto rounded-2xl border border-white/10 bg-black/20">
                 {searchBusy && (
@@ -284,14 +274,6 @@ export default function MapBottomSheet({
                         className="mt-4 w-full rounded-2xl bg-sky-400 py-3 text-sm font-extrabold text-zinc-950"
                       >
                         Unlock Pro — $5.99/mo
-                      </button>
-                      <button
-                        type="button"
-                        onClick={onReport}
-                        data-testid="report-trooper-lite"
-                        className="mt-2 w-full rounded-2xl border border-white/15 bg-black/20 py-2.5 text-sm font-semibold"
-                      >
-                        Report Trooper
                       </button>
                     </div>
                   )}
@@ -449,18 +431,16 @@ export default function MapBottomSheet({
           </div>
         )}
 
-        {snap === "collapsed" && (
-          <div className="px-3 pb-[calc(var(--tp-safe-bottom)+10px)]">
-            <button
-              type="button"
-              onClick={onReport}
-              data-testid="report-trooper-ping"
-              className="w-full rounded-2xl bg-gradient-to-b from-sky-400 to-sky-600 py-3 text-sm font-extrabold text-zinc-950 shadow-[0_8px_28px_rgba(14,165,233,0.4)]"
-            >
-              Report Trooper Ping
-            </button>
-          </div>
-        )}
+        <div className="px-3 pb-[calc(var(--tp-safe-bottom)+10px)]">
+          <button
+            type="button"
+            onClick={onReport}
+            data-testid="report-trooper"
+            className="w-full whitespace-nowrap rounded-2xl bg-gradient-to-b from-sky-400 to-sky-600 px-3 py-3 text-[13px] font-extrabold text-zinc-950 shadow-[0_8px_28px_rgba(14,165,233,0.4)]"
+          >
+            📍 Ping A Trooper Sighting
+          </button>
+        </div>
       </div>
     </div>
   );
