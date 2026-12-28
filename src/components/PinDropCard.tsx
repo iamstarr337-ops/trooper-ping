@@ -87,7 +87,11 @@ export default function PinDropCard({
         .then(async (res) => {
           const data = await res.json().catch(() => ({}));
           if (controller.signal.aborted) return;
-          if (res.ok && data.source === "nominatim" && typeof data.label === "string") {
+          if (
+            res.ok &&
+            data.source !== "coordinates" &&
+            typeof data.label === "string"
+          ) {
             setPlaceLabel(data.label);
           } else {
             setPlaceLabel(null);

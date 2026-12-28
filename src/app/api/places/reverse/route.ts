@@ -1,13 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
+import { reverseArcgis, reverseNominatim } from "@/lib/geocode";
 import { isValidLatLng } from "@/lib/geo";
-import { PLACES_USER_AGENT } from "@/lib/places";
 import { rateLimit } from "@/lib/rateLimit";
-import {
-  formatCoordinateLabel,
-  labelFromDisplayName,
-  shortReverseLabel,
-  type ReverseAddress,
-} from "@/lib/reversePlace";
+import { formatCoordinateLabel } from "@/lib/reversePlace";
 
 export const dynamic = "force-dynamic";
 
@@ -15,13 +10,19 @@ const CACHE_TTL_MS = 10 * 60 * 1000;
 const FAIL_TTL_MS = 20 * 1000;
 const NOMINATIM_MIN_INTERVAL_MS = 1100;
 
+type ReverseSource = "nominatim" | "arcgis";
+
 interface CacheEntry {
   label: string | null;
+  source: ReverseSource | null;
   exp: number;
 }
 
 const cache = new Map<string, CacheEntry>();
-const inflight = new Map<string, Promise<string | null>>();
+const inflight = new Map<
+  string,
+  Promise<{ label: string | null; source: ReverseSource | null }>
+>();
 let lastNominatimAt = 0;
 let nominatimChain: Promise<unknown> = Promise.resolve();
 
@@ -44,14 +45,11 @@ function coordinatePayload(lat: number, lng: number) {
   };
 }
 
-interface NominatimReverse {
-  name?: string;
-  display_name?: string;
-  error?: string;
-  address?: ReverseAddress;
-}
-
-function remember(key: string, label: string | null) {
+function remember(
+  key: string,
+  label: string | null,
+  source: ReverseSource | null
+) {
   if (cache.size > 500) {
     const now = Date.now();
     cache.forEach((entry, entryKey) => {
@@ -60,46 +58,26 @@ function remember(key: string, label: string | null) {
   }
   cache.set(key, {
     label,
+    source,
     exp: Date.now() + (label ? CACHE_TTL_MS : FAIL_TTL_MS),
   });
-}
-
-async function fetchNominatimLabel(lat: number, lng: number): Promise<string | null> {
-  const url = new URL("https://nominatim.openstreetmap.org/reverse");
-  url.searchParams.set("format", "jsonv2");
-  url.searchParams.set("lat", String(lat));
-  url.searchParams.set("lon", String(lng));
-  url.searchParams.set("zoom", "18");
-  url.searchParams.set("addressdetails", "1");
-  const res = await fetch(url.toString(), {
-    headers: {
-      "User-Agent": PLACES_USER_AGENT,
-      Accept: "application/json",
-      "Accept-Language": "en",
-    },
-    cache: "no-store",
-    signal: AbortSignal.timeout(2200),
-  });
-  if (!res.ok) throw new Error(`nominatim ${res.status}`);
-  const data = (await res.json()) as NominatimReverse;
-  if (data.error) return null;
-  return (
-    shortReverseLabel(data.address, data.name) ||
-    labelFromDisplayName(data.display_name)
-  );
 }
 
 function scheduleNominatim(lat: number, lng: number): Promise<string | null> {
   const queuedAt = Date.now();
   const run = nominatimChain.then(async () => {
-    if (Date.now() - queuedAt > 1600) return null;
+    if (Date.now() - queuedAt > 1600) {
+      throw new Error("nominatim queue timeout");
+    }
     const wait = Math.max(0, NOMINATIM_MIN_INTERVAL_MS - (Date.now() - lastNominatimAt));
     if (wait > 0) {
       await new Promise((resolve) => setTimeout(resolve, wait));
     }
-    if (Date.now() - queuedAt > 2000) return null;
+    if (Date.now() - queuedAt > 2500) {
+      throw new Error("nominatim queue timeout");
+    }
     lastNominatimAt = Date.now();
-    return fetchNominatimLabel(lat, lng);
+    return reverseNominatim(lat, lng);
   });
   nominatimChain = run.then(
     () => undefined,
@@ -108,25 +86,45 @@ function scheduleNominatim(lat: number, lng: number): Promise<string | null> {
   return run;
 }
 
-async function lookupLabel(lat: number, lng: number): Promise<string | null> {
+async function lookupLabel(
+  lat: number,
+  lng: number
+): Promise<{ label: string | null; source: ReverseSource | null }> {
   const key = cacheKey(lat, lng);
   const hit = cache.get(key);
-  if (hit && hit.exp > Date.now()) return hit.label;
+  if (hit && hit.exp > Date.now()) {
+    return { label: hit.label, source: hit.source };
+  }
   const pending = inflight.get(key);
   if (pending) return pending;
 
-  const job = scheduleNominatim(lat, lng)
-    .then((label) => {
-      remember(key, label);
-      return label;
-    })
-    .catch(() => {
-      remember(key, null);
-      return null;
-    })
-    .finally(() => {
-      inflight.delete(key);
-    });
+  const job = (async () => {
+    try {
+      const nominatimLabel = await scheduleNominatim(lat, lng);
+      if (nominatimLabel) {
+        remember(key, nominatimLabel, "nominatim");
+        return { label: nominatimLabel, source: "nominatim" as const };
+      }
+    } catch (error) {
+      console.error("[api/places/reverse] nominatim", error);
+    }
+
+    try {
+      const arcgisLabel = await reverseArcgis(lat, lng);
+      if (arcgisLabel) {
+        remember(key, arcgisLabel, "arcgis");
+        return { label: arcgisLabel, source: "arcgis" as const };
+      }
+    } catch (error) {
+      console.error("[api/places/reverse] arcgis", error);
+    }
+
+    remember(key, null, null);
+    return { label: null, source: null };
+  })().finally(() => {
+    inflight.delete(key);
+  });
+
   inflight.set(key, job);
   return job;
 }
@@ -152,14 +150,14 @@ export async function GET(req: NextRequest) {
 
   const coordinates = formatCoordinateLabel(lat, lng);
   try {
-    const label = await lookupLabel(lat, lng);
-    if (!label) {
+    const { label, source } = await lookupLabel(lat, lng);
+    if (!label || !source) {
       return NextResponse.json(coordinatePayload(lat, lng), {
         headers: { "Cache-Control": "private, max-age=15" },
       });
     }
     return NextResponse.json(
-      { label, coordinates, source: "nominatim" },
+      { label, coordinates, source },
       {
         headers: {
           "Cache-Control": "public, s-maxage=600, stale-while-revalidate=86400",

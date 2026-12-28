@@ -126,7 +126,7 @@ export default function FeatureCard({
         )}
         {place && (
           <p className="mt-2 text-[11px] text-zinc-500">
-            Place data © OpenStreetMap contributors
+            Place data © OpenStreetMap contributors, Esri
           </p>
         )}
       </div>

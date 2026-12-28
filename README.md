@@ -37,6 +37,8 @@ Mobile-first map (Leaflet + OpenStreetMap / Carto dark tiles). No paid map keys.
 | `POST` | `/api/stripe/webhook` | `checkout.session.completed`, `customer.subscription.updated/deleted` |
 | `GET` | `/api/me` | `{ subscribed: boolean, … }` |
 | `GET` | `/api/navigation/route?fromLat=&fromLng=&toLat=&toLng=` | Free driving routes from public OSRM. Lite and Pro. |
+| `GET` | `/api/places/search?q=&lat=&lng=` | Place search with ArcGIS → Nominatim → Photon fallback. `{ results: [...] }` |
+| `GET` | `/api/places/reverse?lat=&lng=` | Pin-drop road label. Nominatim, then ArcGIS reverse geocode. |
 | `POST` | `/api/billing-portal` | Stripe Customer Portal session |
 
 ## Environment
