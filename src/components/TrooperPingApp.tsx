@@ -1,7 +1,14 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+} from "react";
 import { Ping, DEFAULT_RADIUS_KM } from "@/lib/types";
 import { estimateMph, type SpeedSample } from "@/lib/gpsSpeed";
 import { useLiveGps, type LiveGpsFix } from "@/hooks/useLiveGps";
@@ -10,6 +17,14 @@ import PinDropCard from "./PinDropCard";
 import ProximityAlertCard from "./ProximityAlertCard";
 import VoiceAlertsToggle from "./VoiceAlertsToggle";
 import { useProximityAlerts } from "@/hooks/useProximityAlerts";
+import {
+  useNavigationSession,
+  type NavPhase,
+} from "@/hooks/useNavigationSession";
+import RoutePreviewCard from "./RoutePreviewCard";
+import ManeuverBanner from "./ManeuverBanner";
+import NavTripBar from "./NavTripBar";
+import { pingsAlongRoute } from "@/lib/navGeometry";
 import type { PingType, PingVote } from "@/lib/types";
 import type { PinAnchor } from "./MapView";
 import PaywallModal from "./PaywallModal";
@@ -112,6 +127,7 @@ export default function TrooperPingApp() {
   const lastCameraViewport = useRef<string>("");
   const showCamerasRef = useRef(false);
   showCamerasRef.current = showCameras;
+  const navPhaseRef = useRef<NavPhase>("idle");
 
   const { heading, permission, requestPermission } = useCompass(geoHeading);
 
@@ -288,11 +304,20 @@ export default function TrooperPingApp() {
       });
     }
 
+    const navPhase = navPhaseRef.current;
+    const navHoldsCamera =
+      navPhase === "preview" ||
+      navPhase === "navigating" ||
+      navPhase === "arrived";
     const shouldCenter =
       !pinDropRef.current &&
+      !navHoldsCamera &&
       (centerOnNextFixRef.current ||
         (!initialCenteredRef.current && !userPannedRef.current));
-    if (shouldCenter) {
+    if (navHoldsCamera) {
+      centerOnNextFixRef.current = false;
+      initialCenteredRef.current = true;
+    } else if (shouldCenter) {
       centerOnNextFixRef.current = false;
       initialCenteredRef.current = true;
       setCenter(p);
@@ -319,6 +344,16 @@ export default function TrooperPingApp() {
     headingDeg: travelHeading,
     pings: subscribed ? pings : [],
   });
+
+  const nav = useNavigationSession({
+    userPos,
+    mapCenter: center,
+    accuracyM: speedAccuracyM,
+    speedMps: speedMph != null ? speedMph / 2.23693629 : null,
+    phaseRef: navPhaseRef,
+  });
+  const navLive = nav.phase === "navigating" || nav.phase === "arrived";
+  const navOpen = nav.phase !== "idle";
 
   // Complete Checkout return + load me
   useEffect(() => {
@@ -398,6 +433,16 @@ export default function TrooperPingApp() {
     armRecoveryOnDenyRef.current = true;
     gps.start();
     if (pinDropRef.current) return;
+    if (navPhaseRef.current === "preview") return;
+    if (
+      navPhaseRef.current === "navigating" ||
+      navPhaseRef.current === "arrived"
+    ) {
+      setFollowUser(true);
+      setHeadingUp(true);
+      setRecenterToken((n) => n + 1);
+      return;
+    }
     setFollowUser(true);
     setRecenterToken((n) => n + 1);
     const pos = userPosRef.current;
@@ -679,6 +724,14 @@ export default function TrooperPingApp() {
     setPinDrop(false);
     setPin(null);
     setPinAnchor(null);
+    if (
+      navPhaseRef.current === "navigating" ||
+      navPhaseRef.current === "arrived"
+    ) {
+      setFollowUser(true);
+      setHeadingUp(true);
+      setRecenterToken((n) => n + 1);
+    }
   }, []);
 
   const snapPinToMe = useCallback(() => {
@@ -768,6 +821,70 @@ export default function TrooperPingApp() {
     setSheetSnap("collapsed");
   }
 
+  function previewPlace(place: PlaceResult) {
+    setSelectedPlace(null);
+    setSelectedPing(null);
+    setSelectedCamera(null);
+    setSearchQuery("");
+    setSearchResults([]);
+    setMenuOpen(false);
+    setLayersOpen(false);
+    setFollowUser(false);
+    setSheetSnap("collapsed");
+    if (!userPosRef.current && gps.phase !== "denied" && gps.phase !== "unsupported") {
+      armRecoveryOnDenyRef.current = true;
+      gps.start();
+    }
+    void nav.previewTo({ lat: place.lat, lng: place.lng, name: place.name });
+  }
+
+  const prevNavPhase = useRef<NavPhase>("idle");
+  useEffect(() => {
+    const prev = prevNavPhase.current;
+    prevNavPhase.current = nav.phase;
+    if (nav.phase === "navigating" && prev !== "navigating") {
+      setFollowUser(true);
+      setHeadingUp(true);
+      setRecenterToken((n) => n + 1);
+      setSheetSnap("collapsed");
+    }
+    if (nav.phase === "preview") {
+      setFollowUser(false);
+    }
+  }, [nav.phase]);
+
+  const corridorIds = useMemo(() => {
+    if (!subscribed || !nav.selectedRoute || nav.phase === "idle") return [];
+    return pingsAlongRoute(
+      pings,
+      nav.selectedRoute.geometry.coordinates
+    ).map((ping) => ping.id);
+  }, [subscribed, pings, nav.selectedRoute, nav.phase]);
+
+  const mapHeading =
+    nav.phase === "navigating"
+      ? travelHeading ?? nav.progress?.segmentBearing ?? heading
+      : heading;
+
+  const mapNavRoutes = useMemo(() => {
+    if (nav.phase === "preview") return nav.routes;
+    if (nav.selectedRoute) return [nav.selectedRoute];
+    return [];
+  }, [nav.phase, nav.routes, nav.selectedRoute]);
+
+  const navPlace = useMemo<PlaceResult | null>(() => {
+    if (!nav.destination) return null;
+    return {
+      id: "nav-destination",
+      name: nav.destination.name,
+      subtitle: "",
+      category: "Destination",
+      lat: nav.destination.lat,
+      lng: nav.destination.lng,
+      distanceKm: null,
+    };
+  }, [nav.destination]);
+
   const origin = userPos || center;
   const selectedDistance = useMemo(() => {
     const target = selectedPing || selectedCamera || selectedPlace;
@@ -782,7 +899,14 @@ export default function TrooperPingApp() {
     <div
       className={`relative h-full w-full overflow-hidden bg-[#0b0f17] text-zinc-100 ${themeClass} ${
         pinDrop ? "tp-pin-drop-active" : ""
+      } ${navLive ? "tp-nav-active" : ""} ${
+        nav.phase === "preview" ? "tp-nav-preview-open" : ""
       }`}
+      style={
+        {
+          ["--tp-nav-chrome" as string]: navLive ? "188px" : "248px",
+        } as CSSProperties
+      }
     >
       {/* Map fills the true standalone viewport, including under the status bar. */}
       <div className="absolute inset-0">
@@ -795,17 +919,24 @@ export default function TrooperPingApp() {
           showCameras={showCameras}
           onCameraViewport={onCameraViewport}
           mapStyle={mapStyle}
-          heading={heading}
+          heading={mapHeading}
           followUser={followUser}
           headingUp={headingUp}
           recenterToken={recenterToken}
-          selectedPlace={selectedPlace}
+          selectedPlace={navOpen ? navPlace : selectedPlace}
           onSelectPing={flyToPing}
           onSelectCamera={flyToCamera}
           pinDrop={pinDrop}
           pinAnchor={pinAnchor}
           onPinChange={onPinChange}
           onLongPress={onMapLongPress}
+          navRoutes={mapNavRoutes}
+          navActiveId={nav.selectedId}
+          navFitToken={navOpen ? nav.fitToken : 0}
+          navOverview={nav.overview}
+          drivingCamera={nav.phase === "navigating" && !nav.overview}
+          emphasisPingIds={corridorIds}
+          onSelectNavRoute={nav.phase === "preview" ? nav.selectRoute : undefined}
           onUserPan={() => {
             userPannedRef.current = true;
             setFollowUser(false);
@@ -814,6 +945,7 @@ export default function TrooperPingApp() {
       </div>
 
       {/* Top stack: header, demo banner, and toasts sit below the status bar / Dynamic Island. */}
+      {!navLive && (
       <div className="tp-safe-top-stack absolute top-0 inset-x-0 z-20 flex flex-col gap-2 pointer-events-none">
         <header className="pointer-events-none px-3">
           <div className="tp-glass pointer-events-auto flex items-center justify-between rounded-full px-2.5 py-1.5 shadow-lg">
@@ -923,6 +1055,18 @@ export default function TrooperPingApp() {
           </div>
         )}
       </div>
+      )}
+
+      {navLive && toast && (
+        <div
+          className="pointer-events-none absolute inset-x-0 z-40 flex justify-center px-4"
+          style={{ top: "calc(var(--tp-safe-top) + 8.5rem)" }}
+        >
+          <div className="rounded-full bg-zinc-100 px-4 py-2 text-sm font-medium text-zinc-900 shadow-xl">
+            {toast}
+          </div>
+        </div>
+      )}
 
       {gps.phase === "prompt" &&
         !gps.dismissed &&
@@ -942,7 +1086,35 @@ export default function TrooperPingApp() {
         />
       )}
 
-      {subscribed && proximity.banner && (
+      {navLive && !pinDrop && (
+        <div className="tp-nav-top">
+          <ManeuverBanner
+            step={nav.progress?.step ?? null}
+            thenStep={nav.progress?.thenStep ?? null}
+            distanceMeters={nav.progress?.distanceToManeuverMeters ?? 0}
+            destinationName={nav.destination?.name || "Destination"}
+            arrived={nav.phase === "arrived"}
+            rerouting={nav.rerouting}
+            stepsOpen={nav.stepsOpen}
+            steps={nav.selectedRoute?.steps ?? []}
+            stepIndex={nav.progress?.stepIndex ?? 0}
+            onToggleSteps={nav.toggleSteps}
+          />
+          {subscribed && proximity.banner && (
+            <div className="px-3 pt-2">
+              <ProximityAlertCard
+                inline
+                banner={proximity.banner}
+                busy={voteBusy}
+                onVote={(id, vote) => void handleAlertVote(id, vote)}
+                onDismiss={proximity.dismissBanner}
+              />
+            </div>
+          )}
+        </div>
+      )}
+
+      {subscribed && proximity.banner && !navLive && (
         <ProximityAlertCard
           banner={proximity.banner}
           busy={voteBusy}
@@ -1073,7 +1245,7 @@ export default function TrooperPingApp() {
         />
       </div>
 
-      {!pinDrop && !selectedPing && !selectedCamera && !selectedPlace && (
+      {!pinDrop && !navOpen && !selectedPing && !selectedCamera && !selectedPlace && (
       <MapBottomSheet
         snap={sheetSnap}
         onSnap={setSheetSnap}
@@ -1092,6 +1264,7 @@ export default function TrooperPingApp() {
         searchResults={searchResults}
         searchBusy={searchBusy}
         onPickPlace={flyToPlace}
+        onDirections={previewPlace}
         onPickPing={flyToPing}
         onPickCamera={flyToCamera}
         onReport={openReport}
@@ -1117,7 +1290,7 @@ export default function TrooperPingApp() {
       />
       )}
 
-      {!pinDrop && (
+      {!pinDrop && !navOpen && (
         <FeatureCard
           ping={selectedPing}
           camera={selectedCamera}
@@ -1129,6 +1302,55 @@ export default function TrooperPingApp() {
             setSelectedPlace(null);
           }}
           onFlag={handleFlag}
+          onDirections={
+            selectedPlace ? () => previewPlace(selectedPlace) : undefined
+          }
+        />
+      )}
+
+      {!pinDrop && nav.phase === "preview" && (
+        <RoutePreviewCard
+          destinationName={nav.destination?.name || "Destination"}
+          routes={nav.routes}
+          selectedId={nav.selectedId}
+          loading={nav.loading}
+          error={nav.error}
+          originApproximate={nav.originApproximate || !userPos}
+          routeAlertCount={subscribed ? corridorIds.length : 0}
+          onSelect={nav.selectRoute}
+          onStart={() => {
+            if (!userPos) requestLiveGps();
+            nav.start();
+          }}
+          onClose={nav.close}
+          onEnableGps={requestLiveGps}
+        />
+      )}
+
+      {!pinDrop && navLive && nav.progress && (
+        <NavTripBar
+          etaMs={nav.progress.etaMs}
+          remainingSeconds={nav.progress.remainingSeconds}
+          remainingMeters={nav.progress.remainingMeters}
+          voiceOn={nav.voiceOn}
+          showRecenter={!followUser || nav.overview}
+          arrived={nav.phase === "arrived"}
+          routeAlertCount={subscribed ? corridorIds.length : 0}
+          onToggleVoice={nav.toggleVoice}
+          onOverview={() => {
+            if (!followUser || nav.overview) {
+              nav.setOverview(false);
+              setFollowUser(true);
+              setHeadingUp(true);
+              setRecenterToken((n) => n + 1);
+              return;
+            }
+            nav.setOverview(true);
+            setFollowUser(false);
+          }}
+          onReport={openReport}
+          onEnd={nav.close}
+          onDone={nav.close}
         />
       )}
 

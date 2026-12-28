@@ -36,6 +36,7 @@ Mobile-first map (Leaflet + OpenStreetMap / Carto dark tiles). No paid map keys.
 | `POST` | `/api/checkout/complete` | Exchange `session_id` → set session cookie |
 | `POST` | `/api/stripe/webhook` | `checkout.session.completed`, `customer.subscription.updated/deleted` |
 | `GET` | `/api/me` | `{ subscribed: boolean, … }` |
+| `GET` | `/api/navigation/route?fromLat=&fromLng=&toLat=&toLng=` | Free driving routes from public OSRM. Lite and Pro. |
 | `POST` | `/api/billing-portal` | Stripe Customer Portal session |
 
 ## Environment

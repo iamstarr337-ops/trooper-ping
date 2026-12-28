@@ -5,6 +5,10 @@ type AudioContextCtor = typeof AudioContext;
 let audioCtx: AudioContext | null = null;
 let audioPrimed = false;
 let speechPrimed = false;
+/** Which utterance currently owns speechSynthesis. */
+let speechKind: "idle" | "alert" | "nav" = "idle";
+/** Navigation speech waits until this time so a Pro trooper callout can finish. */
+let priorityUntil = 0;
 
 function audioContextCtor(): AudioContextCtor | null {
   if (typeof window === "undefined") return null;
@@ -110,15 +114,49 @@ async function playChime(): Promise<void> {
   });
 }
 
-function speak(text: string): void {
-  if (typeof window === "undefined" || !window.speechSynthesis) return;
-  if (typeof SpeechSynthesisUtterance === "undefined") return;
-  window.speechSynthesis.cancel();
-  const utterance = new SpeechSynthesisUtterance(text);
-  utterance.lang = "en-US";
-  utterance.rate = 1.02;
-  utterance.pitch = 1;
-  window.speechSynthesis.speak(utterance);
+function speak(text: string, kind: "alert" | "nav" = "alert"): boolean {
+  if (typeof window === "undefined" || !window.speechSynthesis) return false;
+  if (typeof SpeechSynthesisUtterance === "undefined") return false;
+  // Proximity callouts take the speaker. Turn guidance waits and retries.
+  if (kind === "nav" && (speechKind === "alert" || Date.now() < priorityUntil)) {
+    return false;
+  }
+  try {
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.lang = "en-US";
+    utterance.rate = 1.02;
+    utterance.pitch = 1;
+    utterance.onend = () => {
+      if (speechKind === kind) speechKind = "idle";
+    };
+    utterance.onerror = () => {
+      if (speechKind === kind) speechKind = "idle";
+    };
+    speechKind = kind;
+    if (kind === "alert") {
+      priorityUntil = Date.now() + Math.min(9000, 1200 + text.length * 60);
+    }
+    window.speechSynthesis.speak(utterance);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Spoken turn guidance. Returns false when muted upstream, blocked, or a Pro callout is active. */
+export function speakNavigation(text: string): boolean {
+  return speak(text, "nav");
+}
+
+export function cancelNavigationSpeech(): void {
+  if (speechKind !== "nav") return;
+  try {
+    window.speechSynthesis?.cancel();
+  } catch {
+    /* ignore */
+  }
+  speechKind = "idle";
 }
 
 /** Chime, then speak. Fails silently when audio or speech is blocked or muted. */
@@ -141,9 +179,12 @@ export async function playProximityCallout(
 }
 
 export function cancelProximityCallout(): void {
+  priorityUntil = 0;
+  if (speechKind !== "alert") return;
   try {
     window.speechSynthesis?.cancel();
   } catch {
     /* ignore */
   }
+  speechKind = "idle";
 }
