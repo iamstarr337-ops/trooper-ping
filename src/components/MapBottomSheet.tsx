@@ -29,6 +29,8 @@ interface MapBottomSheetProps {
   onSearchQuery: (value: string) => void;
   searchResults: PlaceResult[];
   searchBusy: boolean;
+  searchError: boolean;
+  onRetrySearch: () => void;
   onPickPlace: (place: PlaceResult) => void;
   onDirections: (place: PlaceResult) => void;
   onPickPing: (ping: Ping) => void;
@@ -66,6 +68,8 @@ export default function MapBottomSheet({
   onSearchQuery,
   searchResults,
   searchBusy,
+  searchError,
+  onRetrySearch,
   onPickPlace,
   onDirections,
   onPickPing,
@@ -204,7 +208,16 @@ export default function MapBottomSheet({
                 {searchBusy && (
                   <p className="px-3 py-2 text-xs text-zinc-400">Searching…</p>
                 )}
-                {!searchBusy && searchResults.length === 0 && (
+                {!searchBusy && searchError && (
+                  <button
+                    type="button"
+                    onClick={onRetrySearch}
+                    className="w-full px-3 py-2 text-left text-xs font-semibold text-amber-200"
+                  >
+                    Search temporarily unavailable — tap to retry
+                  </button>
+                )}
+                {!searchBusy && !searchError && searchResults.length === 0 && (
                   <p className="px-3 py-2 text-xs text-zinc-400">No places found</p>
                 )}
                 {searchResults.map((place) => (

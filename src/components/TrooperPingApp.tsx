@@ -122,6 +122,8 @@ export default function TrooperPingApp() {
   const [searchQuery, setSearchQuery] = useState("");
   const [searchResults, setSearchResults] = useState<PlaceResult[]>([]);
   const [searchBusy, setSearchBusy] = useState(false);
+  const [searchError, setSearchError] = useState(false);
+  const [searchRetry, setSearchRetry] = useState(0);
   const camerasFlewRef = useRef(false);
   const cameraFetchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastCameraViewport = useRef<string>("");
@@ -460,30 +462,43 @@ export default function TrooperPingApp() {
     if (q.length < 2) {
       setSearchResults([]);
       setSearchBusy(false);
+      setSearchError(false);
       return;
     }
     const origin = userPos || center;
+    const controller = new AbortController();
     const handle = setTimeout(() => {
       setSearchBusy(true);
+      setSearchError(false);
       const params = new URLSearchParams({
         q,
         lat: String(origin.lat),
         lng: String(origin.lng),
       });
-      fetch(`/api/places/search?${params.toString()}`)
+      fetch(`/api/places/search?${params.toString()}`, {
+        signal: controller.signal,
+      })
         .then(async (res) => {
           const data = await res.json().catch(() => ({}));
           if (!res.ok) throw new Error("search failed");
           setSearchResults((data.results || []) as PlaceResult[]);
+          setSearchError(false);
         })
-        .catch(() => {
+        .catch((error: unknown) => {
+          if (controller.signal.aborted) return;
+          if (error instanceof Error && error.name === "AbortError") return;
           setSearchResults([]);
-          showToast("Place search unavailable");
+          setSearchError(true);
         })
-        .finally(() => setSearchBusy(false));
+        .finally(() => {
+          if (!controller.signal.aborted) setSearchBusy(false);
+        });
     }, 380);
-    return () => clearTimeout(handle);
-  }, [searchQuery, userPos, center, showToast]);
+    return () => {
+      clearTimeout(handle);
+      controller.abort();
+    };
+  }, [searchQuery, searchRetry, userPos, center]);
 
   async function startCheckout() {
     setCheckoutBusy(true);
@@ -1263,6 +1278,8 @@ export default function TrooperPingApp() {
         onSearchQuery={setSearchQuery}
         searchResults={searchResults}
         searchBusy={searchBusy}
+        searchError={searchError}
+        onRetrySearch={() => setSearchRetry((n) => n + 1)}
         onPickPlace={flyToPlace}
         onDirections={previewPlace}
         onPickPing={flyToPing}

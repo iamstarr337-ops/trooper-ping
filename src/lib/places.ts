@@ -1,7 +1,9 @@
 import { distanceKm } from "@/lib/geo";
 
 export const PLACES_USER_AGENT =
-  "TrooperPing/1.0 (place search; +https://trooperping.com; support@trooperping.com)";
+  "TrooperPing/1.0 (https://trooperping.com; support@trooperping.com)";
+
+export const PLACES_ACCEPT_LANGUAGE = "en-US,en;q=0.9";
 
 export interface PlaceResult {
   id: string;
@@ -65,6 +67,14 @@ const CATEGORY_LABELS: Record<string, string> = {
   village: "Town",
   hamlet: "Town",
   administrative: "Area",
+  locality: "City",
+  neighborhood: "Area",
+  poi: "Place",
+  pointaddress: "Address",
+  streetaddress: "Address",
+  streetname: "Road",
+  postal: "Area",
+  postalext: "Area",
 };
 
 export function labelForCategory(
@@ -73,7 +83,8 @@ export function labelForCategory(
 ): string {
   const keys = [type, category].filter(Boolean) as string[];
   for (const key of keys) {
-    const label = CATEGORY_LABELS[key.toLowerCase()];
+    const compact = key.toLowerCase().replace(/[\s_-]+/g, "");
+    const label = CATEGORY_LABELS[key.toLowerCase()] || CATEGORY_LABELS[compact];
     if (label) return label;
   }
   if (type) return type.replace(/_/g, " ");
