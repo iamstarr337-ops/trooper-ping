@@ -24,7 +24,13 @@ const SEARCH_RESULT_LIMIT = 8;
 const DEDUPE_KM = 1.6;
 
 export type SearchSource = "mapbox" | "arcgis" | "nominatim" | "photon";
-export type ReverseSource = "mapbox" | "nominatim" | "arcgis";
+export type ReverseSource = "mapbox" | "nominatim" | "arcgis" | "photon";
+
+export interface ReversePoiOutcome {
+  name: string | null;
+  address: string | null;
+  source: ReverseSource | null;
+}
 
 export interface SearchOutcome {
   results: PlaceResult[];
@@ -610,6 +616,112 @@ export async function reverseNominatim(
     shortReverseLabel(data.address, data.name) ||
     labelFromDisplayName(data.display_name)
   );
+}
+
+function compactAddress(parts: Array<string | null | undefined>): string | null {
+  const text = parts
+    .map((part) => (part || "").trim())
+    .filter(Boolean)
+    .join(", ");
+  return text || null;
+}
+
+export async function reversePoiMapbox(
+  lat: number,
+  lng: number
+): Promise<ReversePoiOutcome | null> {
+  if (!mapboxReady()) return null;
+  const params = new URLSearchParams({
+    longitude: String(lng),
+    latitude: String(lat),
+    language: "en",
+    country: "US",
+    types: "poi",
+    limit: "1",
+  });
+  const data = await fetchMapboxJson<MapboxGeocodeResponse>(
+    `/search/geocode/v6/reverse?${params.toString()}`,
+    MAPBOX_GEOCODE_TIMEOUT_MS
+  );
+  const feature = (data.features || [])[0];
+  if (!feature) return null;
+  const props = feature.properties || {};
+  const name = (props.name_preferred || props.name || "").trim() || null;
+  const address =
+    (props.full_address || props.place_formatted || "").trim() || null;
+  if (!name && !address) return null;
+  return { name, address, source: "mapbox" };
+}
+
+export async function reversePoiNominatim(
+  lat: number,
+  lng: number
+): Promise<ReversePoiOutcome | null> {
+  const url = new URL("https://nominatim.openstreetmap.org/reverse");
+  url.searchParams.set("format", "jsonv2");
+  url.searchParams.set("lat", String(lat));
+  url.searchParams.set("lon", String(lng));
+  url.searchParams.set("zoom", "18");
+  url.searchParams.set("addressdetails", "1");
+  const data = await fetchJson<NominatimReverse>(url.toString());
+  if (data.error) return null;
+  const address = data.address || {};
+  const road = address.road || address.pedestrian || address.footway;
+  const name = (data.name || "").trim() || null;
+  const line = compactAddress([
+    road,
+    address.city || address.town || address.village,
+    address.state,
+  ]);
+  if (!name && !line && !data.display_name) return null;
+  return {
+    name,
+    address: line || labelFromDisplayName(data.display_name),
+    source: "nominatim",
+  };
+}
+
+export async function reversePoiPhoton(
+  lat: number,
+  lng: number
+): Promise<ReversePoiOutcome | null> {
+  const url = new URL("https://photon.komoot.io/reverse");
+  url.searchParams.set("lat", String(lat));
+  url.searchParams.set("lon", String(lng));
+  url.searchParams.set("lang", "en");
+  const data = await fetchJson<{ features?: PhotonFeature[] }>(url.toString());
+  const feature = (data.features || [])[0];
+  const props = feature?.properties;
+  if (!props) return null;
+  const name = (props.name || "").trim() || null;
+  const address = compactAddress([props.street, props.city, props.state]);
+  if (!name && !address) return null;
+  return { name, address, source: "photon" };
+}
+
+export async function reversePoiPlace(
+  lat: number,
+  lng: number
+): Promise<ReversePoiOutcome> {
+  try {
+    const mapbox = await reversePoiMapbox(lat, lng);
+    if (mapbox?.name || mapbox?.address) return mapbox;
+  } catch (error) {
+    console.error("[geocode/poi] mapbox", error);
+  }
+  try {
+    const nominatim = await reversePoiNominatim(lat, lng);
+    if (nominatim?.name || nominatim?.address) return nominatim;
+  } catch (error) {
+    console.error("[geocode/poi] nominatim", error);
+  }
+  try {
+    const photon = await reversePoiPhoton(lat, lng);
+    if (photon?.name || photon?.address) return photon;
+  } catch (error) {
+    console.error("[geocode/poi] photon", error);
+  }
+  return { name: null, address: null, source: null };
 }
 
 export async function reverseArcgis(

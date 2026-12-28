@@ -18,6 +18,7 @@ interface PlaceCardProps {
   driveLoading: boolean;
   driveError: string | null;
   gpsReady: boolean;
+  nameLoading?: boolean;
   onGo: () => void;
   onClose: () => void;
 }
@@ -29,11 +30,14 @@ export default function PlaceCard({
   driveLoading,
   driveError,
   gpsReady,
+  nameLoading = false,
   onGo,
   onClose,
 }: PlaceCardProps) {
   const category = poiCategoryForPlace(place);
   const now = Date.now();
+  const title = (place.name || "").trim() || category.label;
+  const address = (place.subtitle || "").trim();
 
   return (
     <div className="pointer-events-none absolute inset-x-0 bottom-0 z-40 flex justify-center px-3 pb-[calc(var(--tp-sheet-collapsed)+var(--tp-safe-bottom)+8px)]">
@@ -48,11 +52,18 @@ export default function PlaceCard({
             <p className="text-[11px] font-bold uppercase tracking-wider text-sky-300">
               {place.category || category.label}
             </p>
-            <h2 className="truncate text-lg font-extrabold tracking-tight leading-snug">
-              {place.name}
-            </h2>
-            {place.subtitle ? (
-              <p className="truncate text-xs text-zinc-400">{place.subtitle}</p>
+            {nameLoading ? (
+              <div
+                className="mt-0.5 h-5 w-40 animate-pulse rounded bg-white/15"
+                aria-label="Loading place name"
+              />
+            ) : (
+              <h2 className="truncate text-lg font-extrabold tracking-tight leading-snug">
+                {title}
+              </h2>
+            )}
+            {address ? (
+              <p className="truncate text-xs text-zinc-400">{address}</p>
             ) : null}
             {gpsReady && straightLineKm != null && (
               <p className="mt-1 text-sm font-extrabold tabular-nums text-zinc-100">

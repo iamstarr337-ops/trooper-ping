@@ -15,6 +15,8 @@ export interface PlaceResult {
   distanceKm: number | null;
   poiClass?: string | null;
   poiSubclass?: string | null;
+  /** True when the map tile already provided a business name. */
+  nameFromTile?: boolean;
 }
 
 export function formatDistanceMiles(km: number | null | undefined): string {

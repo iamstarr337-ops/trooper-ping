@@ -31,6 +31,28 @@ export const POI_SYMBOL_LAYERS = [
 
 export const POI_HIT_PX = 12;
 
+const POI_NAME_KEYS = [
+  "name",
+  "name:en",
+  "name_en",
+  "name:latin",
+  "name_int",
+  "brand",
+  "operator",
+] as const;
+
+export const POI_TEXT_FIELD = [
+  "coalesce",
+  ["get", "name:en"],
+  ["get", "name_en"],
+  ["get", "name"],
+  ["get", "name:latin"],
+  ["get", "name_int"],
+  ["get", "brand"],
+  ["get", "operator"],
+  "",
+];
+
 export type PoiCategoryId =
   | "food"
   | "coffee"
@@ -425,6 +447,7 @@ export function applyPoiIconStyle(map: MapLibreMap): void {
       map.setLayoutProperty(id, "icon-size", 1);
       map.setLayoutProperty(id, "icon-allow-overlap", false);
       map.setLayoutProperty(id, "icon-padding", 2);
+      map.setLayoutProperty(id, "text-field", POI_TEXT_FIELD);
     } catch {
       /* style may omit the layer */
     }
@@ -441,6 +464,7 @@ export function applyPoiIconStyle(map: MapLibreMap): void {
         CATEGORIES.transit.imageId,
       ]);
       map.setLayoutProperty("poi_transit", "icon-size", 1);
+      map.setLayoutProperty("poi_transit", "text-field", POI_TEXT_FIELD);
     } catch {
       /* ignore */
     }
@@ -449,6 +473,7 @@ export function applyPoiIconStyle(map: MapLibreMap): void {
     try {
       map.setLayoutProperty("airport", "icon-image", CATEGORIES.airport.imageId);
       map.setLayoutProperty("airport", "icon-size", 1);
+      map.setLayoutProperty("airport", "text-field", POI_TEXT_FIELD);
     } catch {
       /* ignore */
     }
@@ -464,6 +489,39 @@ function existingPoiLayers(map: MapLibreMap): string[] {
   return POI_SYMBOL_LAYERS.filter((id) => Boolean(map.getLayer(id)));
 }
 
+function propText(
+  props: Record<string, unknown> | null | undefined,
+  key: string
+): string | null {
+  if (!props) return null;
+  const value = props[key];
+  if (typeof value === "string") {
+    const text = value.trim();
+    return text ? text : null;
+  }
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return String(value);
+  }
+  return null;
+}
+
+export function poiFeatureName(
+  feature: MapGeoJSONFeature | { properties?: Record<string, unknown> | null }
+): string | null {
+  const props = (feature.properties || {}) as Record<string, unknown>;
+  for (const key of POI_NAME_KEYS) {
+    const text = propText(props, key);
+    if (text) return text;
+  }
+  return null;
+}
+
+function layerStackIndex(map: MapLibreMap, layerId: string | undefined): number {
+  if (!layerId) return -1;
+  const layers = map.getStyle()?.layers || [];
+  return layers.findIndex((layer) => layer.id === layerId);
+}
+
 export function queryPoiAtPoint(
   map: MapLibreMap,
   point: { x: number; y: number }
@@ -474,8 +532,18 @@ export function queryPoiAtPoint(
     [point.x - POI_HIT_PX, point.y - POI_HIT_PX],
     [point.x + POI_HIT_PX, point.y + POI_HIT_PX],
   ];
-  const hits = map.queryRenderedFeatures(box, { layers });
-  return hits[0] ?? null;
+  const hits = map
+    .queryRenderedFeatures(box, { layers })
+    .filter((feature) =>
+      POI_SYMBOL_LAYERS.includes(
+        (feature.layer?.id || "") as (typeof POI_SYMBOL_LAYERS)[number]
+      )
+    )
+    .sort(
+      (a, b) =>
+        layerStackIndex(map, b.layer?.id) - layerStackIndex(map, a.layer?.id)
+    );
+  return hits.find((feature) => poiFeatureName(feature)) ?? hits[0] ?? null;
 }
 
 function featureLngLat(
@@ -499,21 +567,33 @@ export function placeFromPoiFeature(
   const poiSubclass =
     typeof props.subclass === "string" ? props.subclass : null;
   const category = poiCategory(poiClass, poiSubclass);
-  const name =
-    (typeof props.name_en === "string" && props.name_en) ||
-    (typeof props.name === "string" && props.name) ||
-    category.label;
+  const resolved = poiFeatureName(feature);
+  const name = resolved || category.label;
+  const address =
+    propText(props as Record<string, unknown>, "addr:street") ||
+    propText(props as Record<string, unknown>, "address") ||
+    "";
+  const iata = propText(props as Record<string, unknown>, "iata");
   return {
     id: `poi-${poiClass || "place"}-${coords.lng.toFixed(5)}-${coords.lat.toFixed(5)}`,
     name,
-    subtitle: typeof props.iata === "string" ? props.iata : "",
+    subtitle: address || iata || "",
     category: labelForCategory(poiSubclass, poiClass) || category.label,
     lat: coords.lat,
     lng: coords.lng,
     distanceKm: null,
     poiClass,
     poiSubclass,
+    nameFromTile: Boolean(resolved),
   };
+}
+
+export function placeNeedsNameLookup(place: PlaceResult): boolean {
+  if (place.nameFromTile) return false;
+  const name = (place.name || "").trim();
+  if (!name) return true;
+  const category = (place.category || "").trim().toLowerCase();
+  return name.toLowerCase() === category;
 }
 
 export function formatStraightLineMiles(km: number): string {
