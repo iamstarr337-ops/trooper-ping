@@ -58,6 +58,45 @@ export default function TermsPage() {
             TrooperPing you agree to these terms and accept all risk. If you
             disagree, do not use the app.
           </p>
+
+          <h3 className="text-zinc-100 font-semibold pt-2">
+            Subscriptions, Billing &amp; Cancellation
+          </h3>
+          <p>
+            <strong>TrooperPing Pro</strong> is a{" "}
+            <strong>$5.99/month</strong> auto-renewing subscription billed
+            through <strong>Stripe</strong>.
+          </p>
+          <p>
+            You can cancel anytime before your next billing date via the in-app{" "}
+            <strong>Manage Billing</strong> portal, or by emailing{" "}
+            <a
+              href="mailto:support@trooperping.com"
+              className="text-sky-400 hover:underline"
+            >
+              support@trooperping.com
+            </a>
+            . After you cancel, access remains active through the end of the
+            current paid billing period.
+          </p>
+          <p>
+            Charges are <strong>non-refundable</strong> for partial billing
+            periods except where required by applicable law. If you have a
+            billing dispute, please raise it with support first.
+          </p>
+
+          <h3 className="text-zinc-100 font-semibold pt-2">Contact</h3>
+          <p>
+            Questions, billing support, or legal notices:{" "}
+            <a
+              href="mailto:support@trooperping.com"
+              className="text-sky-400 hover:underline"
+            >
+              support@trooperping.com
+            </a>
+            .
+          </p>
+
           <p>
             See also our{" "}
             <Link href="/privacy" className="text-sky-400 hover:underline">
