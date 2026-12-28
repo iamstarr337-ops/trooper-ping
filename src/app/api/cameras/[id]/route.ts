@@ -1,5 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
-import { fetchMississippiBubble, getCameras, CAMERA_DISCLAIMER } from "@/lib/cameras";
+import {
+  fetchMississippiBubble,
+  getCameras,
+  getCameraById,
+  CAMERA_DISCLAIMER,
+} from "@/lib/cameras";
 import { rateLimit } from "@/lib/rateLimit";
 
 function clientKey(req: NextRequest): string {
@@ -53,23 +58,17 @@ export async function GET(
     }
   }
 
-  const tnMatch = id.match(/^tn-(.+)$/i);
-  if (tnMatch) {
-    try {
-      const list = await getCameras({ states: ["TN"] });
-      const camera = list.cameras.find((c) => c.id === id);
-      if (!camera) {
-        return NextResponse.json({ error: "not_found" }, { status: 404 });
-      }
-      return NextResponse.json({ camera, disclaimer: CAMERA_DISCLAIMER });
-    } catch (e) {
-      console.error("[api/cameras/id tn]", e);
-      return NextResponse.json(
-        { error: "camera_unavailable" },
-        { status: 502 }
-      );
+  try {
+    const camera = await getCameraById(id);
+    if (!camera) {
+      return NextResponse.json({ error: "not_found" }, { status: 404 });
     }
+    return NextResponse.json({ camera, disclaimer: CAMERA_DISCLAIMER });
+  } catch (e) {
+    console.error("[api/cameras/id]", e);
+    return NextResponse.json(
+      { error: "camera_unavailable" },
+      { status: 502 }
+    );
   }
-
-  return NextResponse.json({ error: "not_found" }, { status: 404 });
 }

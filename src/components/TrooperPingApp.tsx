@@ -11,9 +11,10 @@ import Speedometer from "./Speedometer";
 import AddToHomeScreen from "./AddToHomeScreen";
 import type { Camera } from "@/lib/cameras/types";
 import {
-  MID_SOUTH_OVERVIEW,
+  CAMERA_COVERAGE_OVERVIEW,
   isFarFromCameraStates,
 } from "@/lib/cameras/types";
+import type { CameraViewport } from "./MapView";
 
 const MapView = dynamic(() => import("./MapView"), {
   ssr: false,
@@ -54,53 +55,93 @@ export default function TrooperPingApp() {
   const [camerasLoading, setCamerasLoading] = useState(false);
   const [cameraCredits, setCameraCredits] = useState<string[]>([]);
   const camerasFlewRef = useRef(false);
+  const cameraFetchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastCameraViewport = useRef<string>("");
+  const showCamerasRef = useRef(false);
+  showCamerasRef.current = showCameras;
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
     setTimeout(() => setToast(null), 3200);
   }, []);
 
-  const fetchCameras = useCallback(async () => {
-    setCamerasLoading(true);
-    try {
-      const res = await fetch("/api/cameras?states=MS,TN");
-      if (!res.ok) throw new Error("cameras failed");
-      const data = await res.json();
-      setCameras(data.cameras || []);
-      setCameraCredits(data.credits || []);
-      const ms = data.counts?.MS ?? 0;
-      const tn = data.counts?.TN ?? 0;
-      showToast(`Cameras · MS ${ms} · TN ${tn}`);
-      return data.cameras || [];
-    } catch {
-      showToast("Could not load cameras");
-      return [] as Camera[];
-    } finally {
-      setCamerasLoading(false);
-    }
-  }, [showToast]);
+  const fetchCameras = useCallback(
+    async (viewport?: CameraViewport | null) => {
+      setCamerasLoading(true);
+      try {
+        const params = new URLSearchParams();
+        if (viewport) {
+          params.set("minLat", viewport.minLat.toFixed(4));
+          params.set("maxLat", viewport.maxLat.toFixed(4));
+          params.set("minLng", viewport.minLng.toFixed(4));
+          params.set("maxLng", viewport.maxLng.toFixed(4));
+        } else {
+          const pos = userPos || center;
+          params.set("lat", String(pos.lat));
+          params.set("lng", String(pos.lng));
+          params.set("radiusKm", "80");
+        }
+        const res = await fetch(`/api/cameras?${params.toString()}`);
+        if (!res.ok) throw new Error("cameras failed");
+        const data = await res.json();
+        setCameras(data.cameras || []);
+        setCameraCredits(data.credits || []);
+        const fetched = (data.statesFetched || []) as string[];
+        const total = (data.cameras || []).length;
+        showToast(
+          fetched.length
+            ? `Cameras · ${fetched.join("/")} · ${total}`
+            : `Cameras · ${total}`
+        );
+        return data.cameras || [];
+      } catch {
+        showToast("Could not load cameras");
+        return [] as Camera[];
+      } finally {
+        setCamerasLoading(false);
+      }
+    },
+    [showToast, userPos, center]
+  );
+
+  const onCameraViewport = useCallback(
+    (viewport: CameraViewport) => {
+      if (!showCamerasRef.current) return;
+      const key = [
+        viewport.minLat.toFixed(2),
+        viewport.maxLat.toFixed(2),
+        viewport.minLng.toFixed(2),
+        viewport.maxLng.toFixed(2),
+      ].join(",");
+      if (key === lastCameraViewport.current) return;
+      if (cameraFetchTimer.current) clearTimeout(cameraFetchTimer.current);
+      cameraFetchTimer.current = setTimeout(() => {
+        lastCameraViewport.current = key;
+        void fetchCameras(viewport);
+      }, 280);
+    },
+    [fetchCameras]
+  );
 
   const toggleCameras = useCallback(async () => {
     if (showCameras) {
       setShowCameras(false);
+      lastCameraViewport.current = "";
       return;
     }
     setShowCameras(true);
-    const list = cameras.length ? cameras : await fetchCameras();
     if (!camerasFlewRef.current) {
       const refPos = userPos || center;
-      if (isFarFromCameraStates(refPos.lat, refPos.lng) || list.length > 0) {
-        if (isFarFromCameraStates(refPos.lat, refPos.lng)) {
-          setCenter({
-            lat: MID_SOUTH_OVERVIEW.lat,
-            lng: MID_SOUTH_OVERVIEW.lng,
-          });
-          setFlyTo({ ...MID_SOUTH_OVERVIEW });
-          camerasFlewRef.current = true;
-        }
+      if (isFarFromCameraStates(refPos.lat, refPos.lng)) {
+        setCenter({
+          lat: CAMERA_COVERAGE_OVERVIEW.lat,
+          lng: CAMERA_COVERAGE_OVERVIEW.lng,
+        });
+        setFlyTo({ ...CAMERA_COVERAGE_OVERVIEW });
+        camerasFlewRef.current = true;
       }
     }
-  }, [showCameras, cameras, fetchCameras, userPos, center]);
+  }, [showCameras, userPos, center]);
 
   const refreshMe = useCallback(async () => {
     try {
@@ -498,6 +539,7 @@ export default function TrooperPingApp() {
           demo={demo || !subscribed}
           cameras={cameras}
           showCameras={showCameras}
+          onCameraViewport={onCameraViewport}
         />
       </div>
 
@@ -618,21 +660,28 @@ export default function TrooperPingApp() {
               <button
                 type="button"
                 onClick={() => {
-                  setCenter({
-                    lat: MID_SOUTH_OVERVIEW.lat,
-                    lng: MID_SOUTH_OVERVIEW.lng,
-                  });
-                  setFlyTo({ ...MID_SOUTH_OVERVIEW });
+                  const pos = userPos || center;
+                  if (isFarFromCameraStates(pos.lat, pos.lng)) {
+                    setCenter({
+                      lat: CAMERA_COVERAGE_OVERVIEW.lat,
+                      lng: CAMERA_COVERAGE_OVERVIEW.lng,
+                    });
+                    setFlyTo({ ...CAMERA_COVERAGE_OVERVIEW });
+                  } else {
+                    setCenter(pos);
+                    setFlyTo({ ...pos, zoom: 11 });
+                  }
                   camerasFlewRef.current = true;
+                  lastCameraViewport.current = "";
                 }}
                 className="shrink-0 rounded-xl bg-zinc-900/95 border border-zinc-600 px-3 py-2.5 text-[11px] font-semibold text-zinc-300 hover:bg-zinc-800 shadow-lg"
               >
-                Jump MS/TN
+                Nearby cams
               </button>
             )}
           </div>
           {showCameras && cameraCredits.length > 0 && (
-            <p className="text-[9px] text-zinc-500 text-center px-2 leading-snug">
+            <p className="text-[9px] text-zinc-400 text-center px-2 py-1 leading-snug rounded-lg bg-zinc-950/80">
               Feeds: {cameraCredits.join(" · ")} · as-is, not affiliated
             </p>
           )}

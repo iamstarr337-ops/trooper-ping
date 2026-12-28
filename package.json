@@ -7,6 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
+    "verify:cameras": "tsx scripts/verify-camera-registry.ts",
     "stripe:setup": "tsx scripts/stripe-setup.ts",
     "cap:sync": "npx cap sync",
     "cap:open:android": "npx cap open android",

@@ -39,6 +39,7 @@ export async function fetchTennesseeCameras(): Promise<Camera[]> {
     headers: { ApiKey: apiKey() },
     next: { revalidate: 0 },
     cache: "no-store",
+    signal: AbortSignal.timeout(10_000),
   });
   if (!res.ok) {
     throw new Error(`TDOT cameras HTTP ${res.status}`);
