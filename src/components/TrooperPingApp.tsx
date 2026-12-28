@@ -4,6 +4,8 @@ import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Ping, DEFAULT_RADIUS_KM } from "@/lib/types";
 import { estimateMph, type SpeedSample } from "@/lib/gpsSpeed";
+import { useLiveGps, type LiveGpsFix } from "@/hooks/useLiveGps";
+import GpsPromptCard from "./GpsPromptCard";
 import PinDropCard from "./PinDropCard";
 import type { PinAnchor } from "./MapView";
 import PaywallModal from "./PaywallModal";
@@ -58,10 +60,27 @@ export default function TrooperPingApp() {
   const pinSeq = useRef(0);
   const pinDropRef = useRef(false);
   pinDropRef.current = pinDrop;
+  const userPosRef = useRef(userPos);
+  const centerRef = useRef(center);
+  const subscribedRef = useRef(subscribed);
+  const meLoadedRef = useRef(meLoaded);
+  userPosRef.current = userPos;
+  centerRef.current = center;
+  subscribedRef.current = subscribed;
+  meLoadedRef.current = meLoaded;
+  const userPannedRef = useRef(false);
+  const initialCenteredRef = useRef(false);
+  const centerOnNextFixRef = useRef(false);
+  const snapPinOnNextFixRef = useRef(false);
+  const armRecoveryOnDenyRef = useRef(false);
+  const didFetchGpsPingsRef = useRef(false);
+  const lastSpeedSample = useRef<SpeedSample | null>(null);
+  const smoothedMphRef = useRef<number | null>(null);
   const [paywallOpen, setPaywallOpen] = useState(false);
   const [checkoutBusy, setCheckoutBusy] = useState(false);
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
-  const [locating, setLocating] = useState(false);
+  const [recenterToken, setRecenterToken] = useState(0);
+  const [gpsRecoveryOpen, setGpsRecoveryOpen] = useState(false);
   const [speedMph, setSpeedMph] = useState<number | null>(null);
   const [speedAccuracyM, setSpeedAccuracyM] = useState<number | null>(null);
   const [geoHeading, setGeoHeading] = useState<number | null>(null);
@@ -231,35 +250,60 @@ export default function TrooperPingApp() {
     [subscribed]
   );
 
-  const locate = useCallback(() => {
-    if (!navigator.geolocation) {
-      showToast("Geolocation not supported");
-      fetchPings(AUSTIN.lat, AUSTIN.lng);
-      return;
+  const onGpsFix = useCallback((fix: LiveGpsFix) => {
+    const p = { lat: fix.latitude, lng: fix.longitude };
+    userPosRef.current = p;
+    setUserPos(p);
+    if (fix.heading != null) setGeoHeading(fix.heading);
+
+    const { mph, sample, source } = estimateMph({
+      lat: fix.latitude,
+      lng: fix.longitude,
+      t: fix.timestamp,
+      speedMs: fix.speedMs,
+      accuracy: fix.accuracy,
+      prev: lastSpeedSample.current,
+      smoothedMph: smoothedMphRef.current,
+    });
+    if (source !== "hold") lastSpeedSample.current = sample;
+    smoothedMphRef.current = mph;
+    setSpeedMph(mph);
+    setSpeedAccuracyM(sample.accuracy);
+
+    if (snapPinOnNextFixRef.current && pinDropRef.current) {
+      snapPinOnNextFixRef.current = false;
+      pinSeq.current += 1;
+      setPin(p);
+      setPinAnchor({
+        kind: "point",
+        lat: p.lat,
+        lng: p.lng,
+        seq: pinSeq.current,
+        minZoom: 15.5,
+      });
     }
-    setLocating(true);
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        const p = { lat: pos.coords.latitude, lng: pos.coords.longitude };
-        setUserPos(p);
-        setCenter(p);
-        if (!pinDropRef.current) {
-          setFlyTo({ ...p, zoom: 13 });
-          setFollowUser(true);
-        }
-        fetchPings(p.lat, p.lng, subscribed);
-        setLocating(false);
-      },
-      () => {
-        setLocating(false);
-        showToast("Location denied — showing Austin");
-        setCenter(AUSTIN);
-        setFlyTo({ ...AUSTIN, zoom: 12 });
-        fetchPings(AUSTIN.lat, AUSTIN.lng);
-      },
-      { enableHighAccuracy: true, timeout: 12000, maximumAge: 30_000 }
-    );
-  }, [fetchPings, showToast, subscribed]);
+
+    const shouldCenter =
+      !pinDropRef.current &&
+      (centerOnNextFixRef.current ||
+        (!initialCenteredRef.current && !userPannedRef.current));
+    if (shouldCenter) {
+      centerOnNextFixRef.current = false;
+      initialCenteredRef.current = true;
+      setCenter(p);
+      setFlyTo({ lat: p.lat, lng: p.lng, zoom: 13 });
+      setFollowUser(true);
+    } else if (!initialCenteredRef.current) {
+      initialCenteredRef.current = true;
+    }
+
+    if (meLoadedRef.current && !didFetchGpsPingsRef.current) {
+      didFetchGpsPingsRef.current = true;
+      void fetchPings(p.lat, p.lng, subscribedRef.current);
+    }
+  }, [fetchPings]);
+
+  const gps = useLiveGps(onGpsFix);
 
   // Complete Checkout return + load me
   useEffect(() => {
@@ -305,143 +349,51 @@ export default function TrooperPingApp() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Locate after we know subscription status
+  useEffect(() => {
+    if (gps.phase === "denied" && armRecoveryOnDenyRef.current) {
+      armRecoveryOnDenyRef.current = false;
+      setGpsRecoveryOpen(true);
+    }
+  }, [gps.phase]);
+
+  // Refresh nearby pings without prompting for location.
   useEffect(() => {
     if (!meLoaded) return;
-    locate();
-    const id = setInterval(() => {
-      const c = userPos || center;
-      fetchPings(c.lat, c.lng, subscribed);
+    const pos = userPosRef.current;
+    if (pos && !didFetchGpsPingsRef.current) {
+      didFetchGpsPingsRef.current = true;
+      void fetchPings(pos.lat, pos.lng, subscribed);
+    }
+    const id = window.setInterval(() => {
+      const c = userPosRef.current || centerRef.current;
+      void fetchPings(c.lat, c.lng, subscribedRef.current);
     }, 45_000);
-    return () => clearInterval(id);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [meLoaded, subscribed]);
+    return () => window.clearInterval(id);
+  }, [meLoaded, subscribed, fetchPings]);
 
-  // Continuous GPS for speedometer (+ refresh user position)
-  const lastSpeedSample = useRef<SpeedSample | null>(null);
-  const smoothedMphRef = useRef<number | null>(null);
-
-  useEffect(() => {
-    if (!meLoaded) return;
-    let cancelled = false;
-    let watchId: string | number | null = null;
-    let usedCapacitor = false;
-
-    const onReading = (coords: {
-      latitude: number;
-      longitude: number;
-      speed: number | null;
-      accuracy: number | null;
-      heading?: number | null;
-      timestamp?: number;
-    }) => {
-      if (cancelled) return;
-      const now = coords.timestamp || Date.now();
-      setUserPos({ lat: coords.latitude, lng: coords.longitude });
-      if (
-        coords.heading != null &&
-        Number.isFinite(coords.heading) &&
-        coords.heading >= 0
-      ) {
-        setGeoHeading(coords.heading);
-      }
-
-      const { mph, sample, source } = estimateMph({
-        lat: coords.latitude,
-        lng: coords.longitude,
-        t: now,
-        speedMs: coords.speed,
-        accuracy: coords.accuracy,
-        prev: lastSpeedSample.current,
-        smoothedMph: smoothedMphRef.current,
-      });
-
-      if (source !== "hold") {
-        lastSpeedSample.current = sample;
-      }
-      smoothedMphRef.current = mph;
-      setSpeedMph(mph);
-      setSpeedAccuracyM(sample.accuracy);
-    };
-
-    (async () => {
-      try {
-        const { Capacitor } = await import("@capacitor/core");
-        if (Capacitor.isNativePlatform()) {
-          const { Geolocation } = await import("@capacitor/geolocation");
-          usedCapacitor = true;
-          watchId = await Geolocation.watchPosition(
-            {
-              enableHighAccuracy: true,
-              timeout: 20_000,
-              maximumAge: 0,
-            },
-            (pos, err) => {
-              if (err || !pos) return;
-              onReading({
-                latitude: pos.coords.latitude,
-                longitude: pos.coords.longitude,
-                speed:
-                  pos.coords.speed == null || Number.isNaN(pos.coords.speed)
-                    ? null
-                    : pos.coords.speed,
-                accuracy: pos.coords.accuracy ?? null,
-                heading:
-                  pos.coords.heading == null || Number.isNaN(pos.coords.heading)
-                    ? null
-                    : pos.coords.heading,
-                timestamp: pos.timestamp,
-              });
-            }
-          );
-          return;
-        }
-      } catch {
-        /* fall through to browser geolocation */
-      }
-
-      if (!navigator.geolocation) return;
-      watchId = navigator.geolocation.watchPosition(
-        (pos) => {
-          onReading({
-            latitude: pos.coords.latitude,
-            longitude: pos.coords.longitude,
-            speed:
-              pos.coords.speed == null || Number.isNaN(pos.coords.speed)
-                ? null
-                : pos.coords.speed,
-            accuracy: pos.coords.accuracy ?? null,
-            heading:
-              pos.coords.heading == null || Number.isNaN(pos.coords.heading)
-                ? null
-                : pos.coords.heading,
-            timestamp: pos.timestamp,
-          });
-        },
-        () => {
-          /* denied / timeout */
-        },
-        { enableHighAccuracy: true, maximumAge: 0, timeout: 20_000 }
-      );
-    })();
-
-    return () => {
-      cancelled = true;
-      (async () => {
-        if (watchId == null) return;
-        if (usedCapacitor && typeof watchId === "string") {
-          try {
-            const { Geolocation } = await import("@capacitor/geolocation");
-            await Geolocation.clearWatch({ id: watchId });
-          } catch {
-            /* ignore */
-          }
-        } else if (typeof watchId === "number") {
-          navigator.geolocation.clearWatch(watchId);
-        }
-      })();
-    };
-  }, [meLoaded]);
+  const requestLiveGps = useCallback(() => {
+    if (gps.phase === "unsupported") {
+      showToast("Geolocation not supported");
+      return;
+    }
+    if (gps.phase === "denied") {
+      setGpsRecoveryOpen(true);
+      return;
+    }
+    armRecoveryOnDenyRef.current = true;
+    gps.start();
+    if (pinDropRef.current) return;
+    setFollowUser(true);
+    setRecenterToken((n) => n + 1);
+    const pos = userPosRef.current;
+    if (pos) {
+      setCenter(pos);
+      setFlyTo({ lat: pos.lat, lng: pos.lng, zoom: 13 });
+      centerOnNextFixRef.current = false;
+    } else {
+      centerOnNextFixRef.current = true;
+    }
+  }, [gps, showToast]);
 
   useEffect(() => {
     const q = searchQuery.trim();
@@ -651,6 +603,10 @@ export default function TrooperPingApp() {
   }, []);
 
   const snapPinToMe = useCallback(() => {
+    if (gps.phase === "denied") {
+      setGpsRecoveryOpen(true);
+      return;
+    }
     const jump = (lat: number, lng: number) => {
       pinSeq.current += 1;
       setPin({ lat, lng });
@@ -662,24 +618,24 @@ export default function TrooperPingApp() {
         minZoom: 15.5,
       });
     };
-    if (userPos) {
-      jump(userPos.lat, userPos.lng);
+    const pos = userPosRef.current;
+    if (pos) {
+      jump(pos.lat, pos.lng);
       return;
     }
-    if (!navigator.geolocation) {
+    if (gps.phase === "unsupported") {
       showToast("Location unavailable — pan the map to the spot");
       return;
     }
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        const p = { lat: pos.coords.latitude, lng: pos.coords.longitude };
-        setUserPos(p);
-        if (pinDropRef.current) jump(p.lat, p.lng);
-      },
-      () => showToast("Location unavailable — pan the map to the spot"),
-      { enableHighAccuracy: true, timeout: 12000, maximumAge: 5000 }
-    );
-  }, [showToast, userPos]);
+    snapPinOnNextFixRef.current = true;
+    armRecoveryOnDenyRef.current = true;
+    gps.start();
+    window.setTimeout(() => {
+      if (!snapPinOnNextFixRef.current) return;
+      snapPinOnNextFixRef.current = false;
+      showToast("Location unavailable — pan the map to the spot");
+    }, 12_000);
+  }, [gps, showToast]);
 
   async function onCompassTap() {
     if (pinDropRef.current) {
@@ -763,6 +719,7 @@ export default function TrooperPingApp() {
           heading={heading}
           followUser={followUser}
           headingUp={headingUp}
+          recenterToken={recenterToken}
           selectedPlace={selectedPlace}
           onSelectPing={flyToPing}
           onSelectCamera={flyToCamera}
@@ -771,6 +728,7 @@ export default function TrooperPingApp() {
           onPinChange={onPinChange}
           onLongPress={onMapLongPress}
           onUserPan={() => {
+            userPannedRef.current = true;
             setFollowUser(false);
           }}
         />
@@ -887,6 +845,24 @@ export default function TrooperPingApp() {
         )}
       </div>
 
+      {gps.phase === "prompt" &&
+        !gps.dismissed &&
+        !gps.tracking &&
+        !pinDrop &&
+        sheetSnap !== "expanded" && (
+          <GpsPromptCard
+            mode="enable"
+            onEnable={requestLiveGps}
+            onDismiss={gps.dismissPrompt}
+          />
+        )}
+      {gpsRecoveryOpen && gps.phase === "denied" && (
+        <GpsPromptCard
+          mode="blocked"
+          onDismiss={() => setGpsRecoveryOpen(false)}
+        />
+      )}
+
       {/* Right-edge floating controls */}
       <div
         className={`pointer-events-none absolute right-3 z-20 flex -translate-y-1/2 flex-col items-end gap-2 pr-[var(--tp-safe-right)] ${
@@ -919,10 +895,9 @@ export default function TrooperPingApp() {
                 snapPinToMe();
                 return;
               }
-              locate();
-              setFollowUser(true);
+              requestLiveGps();
             }}
-            disabled={locating}
+            disabled={gps.tracking && userPos == null}
             className={`flex h-11 w-11 items-center justify-center border-t border-white/10 ${
               followUser ? "text-sky-400" : ""
             }`}

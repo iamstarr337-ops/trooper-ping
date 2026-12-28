@@ -10,6 +10,18 @@ import { Ping, pingOpacity } from "@/lib/types";
 import type { Camera } from "@/lib/cameras/types";
 import type { PlaceResult } from "@/lib/places";
 import { distanceKm } from "@/lib/geo";
+import { metersBetween } from "@/lib/gpsSpeed";
+import {
+  GPS_CAMERA_EASE_MS,
+  GPS_CAMERA_JITTER_M,
+  GPS_HEADING_JITTER_DEG,
+  GPS_MARKER_EASE_MS,
+  GPS_MARKER_JITTER_M,
+  GPS_TELEPORT_M,
+  easeOutCubic,
+  headingDelta,
+  lerpHeading,
+} from "@/lib/gpsMotion";
 import {
   loadMapStyle,
   type MapStyleId,
@@ -59,6 +71,8 @@ interface MapViewProps {
   heading?: number | null;
   followUser?: boolean;
   headingUp?: boolean;
+  /** Bumps when the user taps Locate so follow eases even after a tiny drift. */
+  recenterToken?: number;
   selectedPlace?: PlaceResult | null;
   onSelectPing?: (ping: Ping) => void;
   onSelectCamera?: (camera: Camera) => void;
@@ -104,6 +118,21 @@ function userMarkerEl(): HTMLDivElement {
   el.className = "tp-user-marker";
   el.innerHTML = `<div class="tp-user-cone" data-cone></div><div class="tp-user-dot"></div>`;
   return el;
+}
+
+function paintUserCone(
+  markerEl: HTMLElement,
+  headingValue: number | null,
+  mapBearing: number
+) {
+  const cone = markerEl.querySelector("[data-cone]") as HTMLElement | null;
+  if (!cone) return;
+  if (headingValue == null || !Number.isFinite(headingValue)) {
+    cone.style.opacity = "0";
+    return;
+  }
+  cone.style.opacity = "1";
+  cone.style.transform = `translate(-50%, -100%) rotate(${headingValue - mapBearing}deg)`;
 }
 
 function placeMarkerEl(): HTMLDivElement {
@@ -154,6 +183,7 @@ export default function MapView({
   heading = null,
   followUser = false,
   headingUp = false,
+  recenterToken = 0,
   selectedPlace = null,
   onSelectPing,
   onSelectCamera,
@@ -181,6 +211,159 @@ export default function MapView({
   const pinDropRef = useRef(pinDrop);
   const swallowClickRef = useRef(false);
   const styleReady = useRef(false);
+  const followUserRef = useRef(followUser);
+  const userPosRef = useRef(userPos);
+  const flyToRef = useRef(flyTo);
+  const followCmd = useRef<{ lat: number; lng: number; bearing: number } | null>(
+    null
+  );
+  const seenRecenter = useRef(0);
+  const motionRef = useRef<{
+    desired: { lat: number; lng: number } | null;
+    desiredHeading: number | null;
+    display: { lat: number; lng: number } | null;
+    displayHeading: number | null;
+    posAnim: {
+      from: { lat: number; lng: number };
+      to: { lat: number; lng: number };
+      start: number;
+      duration: number;
+    } | null;
+    headAnim: { from: number; to: number; start: number; duration: number } | null;
+    raf: number;
+  }>({
+    desired: null,
+    desiredHeading: null,
+    display: null,
+    displayHeading: null,
+    posAnim: null,
+    headAnim: null,
+    raf: 0,
+  });
+  followUserRef.current = followUser;
+  userPosRef.current = userPos;
+  flyToRef.current = flyTo;
+
+  const paintMotion = (map: MapLibreMap) => {
+    const motion = motionRef.current;
+    if (!motion.display) return;
+    if (!userMarker.current) {
+      userMarker.current = new maplibregl.Marker({
+        element: userMarkerEl(),
+        anchor: "center",
+      })
+        .setLngLat([motion.display.lng, motion.display.lat])
+        .addTo(map);
+    } else {
+      userMarker.current.setLngLat([motion.display.lng, motion.display.lat]);
+    }
+    paintUserCone(
+      userMarker.current.getElement(),
+      motion.displayHeading,
+      map.getBearing()
+    );
+  };
+
+  const startMotionRef = useRef<(() => void) | null>(null);
+  if (startMotionRef.current == null) {
+    startMotionRef.current = () => {
+      if (motionRef.current.raf) return;
+      const step = (now: number) => {
+        const motion = motionRef.current;
+        motion.raf = 0;
+        const map = mapRef.current;
+        const desired = motion.desired;
+        if (!map || !desired) {
+          if (!desired) {
+            userMarker.current?.remove();
+            userMarker.current = null;
+            motion.display = null;
+            motion.displayHeading = null;
+            motion.posAnim = null;
+            motion.headAnim = null;
+          }
+          return;
+        }
+
+        const target = motion.posAnim?.to ?? motion.display;
+        const distFromTarget = target
+          ? metersBetween(target.lat, target.lng, desired.lat, desired.lng)
+          : Infinity;
+        const distFromDisplay = motion.display
+          ? metersBetween(
+              motion.display.lat,
+              motion.display.lng,
+              desired.lat,
+              desired.lng
+            )
+          : Infinity;
+
+        let snapped = false;
+        if (!motion.display || distFromDisplay > GPS_TELEPORT_M) {
+          motion.display = { lat: desired.lat, lng: desired.lng };
+          motion.posAnim = null;
+          snapped = true;
+        } else if (distFromTarget >= GPS_MARKER_JITTER_M) {
+          motion.posAnim = {
+            from: { lat: motion.display.lat, lng: motion.display.lng },
+            to: { lat: desired.lat, lng: desired.lng },
+            start: now,
+            duration: GPS_MARKER_EASE_MS,
+          };
+        }
+
+        if (motion.posAnim) {
+          const raw = (now - motion.posAnim.start) / motion.posAnim.duration;
+          const done = raw >= 1;
+          const t = done ? 1 : easeOutCubic(raw);
+          motion.display = {
+            lat:
+              motion.posAnim.from.lat +
+              (motion.posAnim.to.lat - motion.posAnim.from.lat) * t,
+            lng:
+              motion.posAnim.from.lng +
+              (motion.posAnim.to.lng - motion.posAnim.from.lng) * t,
+          };
+          if (done) motion.posAnim = null;
+        }
+
+        const wantHeading = motion.desiredHeading;
+        if (wantHeading == null) {
+          motion.displayHeading = null;
+          motion.headAnim = null;
+        } else if (snapped || motion.displayHeading == null) {
+          motion.displayHeading = wantHeading;
+          motion.headAnim = null;
+        } else {
+          const headTarget = motion.headAnim?.to ?? motion.displayHeading;
+          if (Math.abs(headingDelta(headTarget, wantHeading)) >= 0.8) {
+            motion.headAnim = {
+              from: motion.displayHeading,
+              to: wantHeading,
+              start: now,
+              duration: GPS_MARKER_EASE_MS,
+            };
+          }
+          if (motion.headAnim) {
+            const raw = (now - motion.headAnim.start) / motion.headAnim.duration;
+            const done = raw >= 1;
+            motion.displayHeading = lerpHeading(
+              motion.headAnim.from,
+              motion.headAnim.to,
+              done ? 1 : easeOutCubic(raw)
+            );
+            if (done) motion.headAnim = null;
+          }
+        }
+
+        paintMotion(map);
+        if (motion.posAnim || motion.headAnim) {
+          motion.raf = requestAnimationFrame(step);
+        }
+      };
+      step(performance.now());
+    };
+  }
 
   camerasRef.current = cameras;
   showCamerasRef.current = showCameras;
@@ -366,11 +549,22 @@ export default function MapView({
       map.getCanvas().style.cursor = pinDropRef.current ? "crosshair" : "";
     });
 
+    const motion = motionRef.current;
+    const syncCone = () => {
+      const marker = userMarker.current;
+      if (!motion.display || !marker) return;
+      paintUserCone(marker.getElement(), motion.displayHeading, map.getBearing());
+    };
+    map.on("move", syncCone);
+
     return () => {
       if (timer) clearTimeout(timer);
       clearPress();
       window.clearTimeout(swallowTimer);
       if (pinRaf) cancelAnimationFrame(pinRaf);
+      if (motion.raf) cancelAnimationFrame(motion.raf);
+      motion.raf = 0;
+      map.off("move", syncCone);
       canvasContainer.removeEventListener("pointerdown", onPointerDown);
       canvasContainer.removeEventListener("pointermove", onPointerMove);
       canvasContainer.removeEventListener("pointerup", onPointerEnd);
@@ -502,6 +696,14 @@ export default function MapView({
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !flyTo) return;
+    const pos = userPosRef.current;
+    if (
+      followUserRef.current &&
+      pos &&
+      distanceKm(pos.lat, pos.lng, flyTo.lat, flyTo.lng) < 0.05
+    ) {
+      return;
+    }
     map.easeTo({
       center: [flyTo.lng, flyTo.lat],
       zoom: flyTo.zoom ?? Math.max(map.getZoom(), 13),
@@ -533,35 +735,9 @@ export default function MapView({
   }, [pings, onSelectPing]);
 
   useEffect(() => {
-    const map = mapRef.current;
-    if (!map) return;
-    if (!userPos) {
-      userMarker.current?.remove();
-      userMarker.current = null;
-      return;
-    }
-    if (!userMarker.current) {
-      userMarker.current = new maplibregl.Marker({
-        element: userMarkerEl(),
-        anchor: "center",
-      })
-        .setLngLat([userPos.lng, userPos.lat])
-        .addTo(map);
-    } else {
-      userMarker.current.setLngLat([userPos.lng, userPos.lat]);
-    }
-    const cone = userMarker.current
-      .getElement()
-      .querySelector("[data-cone]") as HTMLElement | null;
-    if (cone) {
-      if (heading == null) {
-        cone.style.opacity = "0";
-      } else {
-        cone.style.opacity = "1";
-        const mapBearing = map.getBearing();
-        cone.style.transform = `translate(-50%, -100%) rotate(${heading - mapBearing}deg)`;
-      }
-    }
+    motionRef.current.desired = userPos;
+    motionRef.current.desiredHeading = heading ?? null;
+    startMotionRef.current?.();
   }, [userPos, heading]);
 
   useEffect(() => {
@@ -586,21 +762,63 @@ export default function MapView({
 
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !followUser || !userPos || pinDrop) return;
+    if (!map || !followUser || !userPos || pinDrop) {
+      if (!followUser || pinDrop) followCmd.current = null;
+      return;
+    }
+    const nextBearing =
+      headingUp && heading != null ? heading : headingUp ? map.getBearing() : 0;
+    const prev = followCmd.current;
+    const distM = prev
+      ? metersBetween(prev.lat, prev.lng, userPos.lat, userPos.lng)
+      : Infinity;
+    const bearingDelta = prev
+      ? Math.abs(headingDelta(prev.bearing, nextBearing))
+      : 180;
+    const forceRecenter = recenterToken !== seenRecenter.current;
+    const justEngaged = !prev || forceRecenter;
+    if (
+      !justEngaged &&
+      distM < GPS_CAMERA_JITTER_M &&
+      bearingDelta < GPS_HEADING_JITTER_DEG
+    ) {
+      return;
+    }
+    const camera = map.getCenter();
+    const travelM = metersBetween(camera.lat, camera.lng, userPos.lat, userPos.lng);
+    const duration =
+      travelM > 30_000 ? 0 : travelM > GPS_TELEPORT_M ? 640 : GPS_CAMERA_EASE_MS;
+    let zoom: number | undefined;
+    const fly = flyToRef.current;
+    if (
+      justEngaged &&
+      fly?.zoom != null &&
+      distanceKm(userPos.lat, userPos.lng, fly.lat, fly.lng) < 0.08
+    ) {
+      zoom = fly.zoom;
+    }
+    seenRecenter.current = recenterToken;
+    followCmd.current = {
+      lat: userPos.lat,
+      lng: userPos.lng,
+      bearing: nextBearing,
+    };
     map.easeTo({
       center: [userPos.lng, userPos.lat],
-      bearing: headingUp && heading != null ? heading : map.getBearing(),
-      duration: 450,
+      bearing: nextBearing,
+      ...(zoom != null ? { zoom } : {}),
+      duration,
+      easing: easeOutCubic,
     });
-  }, [followUser, headingUp, userPos, heading, pinDrop]);
+  }, [followUser, headingUp, userPos, heading, pinDrop, recenterToken]);
 
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
-    if (!headingUp && !pinDrop) {
+    if (!headingUp && !pinDrop && !followUser) {
       map.easeTo({ bearing: 0, duration: 400 });
     }
-  }, [headingUp, pinDrop]);
+  }, [headingUp, pinDrop, followUser]);
 
   useEffect(() => {
     const map = mapRef.current;
