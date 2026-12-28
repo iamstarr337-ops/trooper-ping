@@ -1,5 +1,8 @@
 import { distanceKm } from "@/lib/geo";
 
+export const PLACES_USER_AGENT =
+  "TrooperPing/1.0 (place search; +https://trooperping.com; support@trooperping.com)";
+
 export interface PlaceResult {
   id: string;
   name: string;

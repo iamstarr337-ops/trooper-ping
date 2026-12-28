@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import maplibregl, {
   GeoJSONSource,
   Map as MapLibreMap,
@@ -9,6 +9,7 @@ import maplibregl, {
 import { Ping, pingOpacity } from "@/lib/types";
 import type { Camera } from "@/lib/cameras/types";
 import type { PlaceResult } from "@/lib/places";
+import { distanceKm } from "@/lib/geo";
 import {
   loadMapStyle,
   type MapStyleId,
@@ -18,6 +19,24 @@ import "maplibre-gl/dist/maplibre-gl.css";
 const CAMERA_BOUNDS_PAD = 0.1;
 const CAMERA_REFRESH_DEBOUNCE_MS = 175;
 const MAX_VISIBLE_CAMERAS = 400;
+const LONG_PRESS_MS = 520;
+const LONG_PRESS_SLOP_PX = 12;
+const PIN_EASE_MS = 420;
+const PIN_JUMP_KM = 8;
+
+export type PinAnchor =
+  | {
+      kind: "point";
+      lat: number;
+      lng: number;
+      seq: number;
+      minZoom?: number;
+    }
+  | {
+      kind: "center";
+      seq: number;
+      minZoom?: number;
+    };
 
 export interface CameraViewport {
   minLat: number;
@@ -45,6 +64,10 @@ interface MapViewProps {
   onSelectCamera?: (camera: Camera) => void;
   onUserPan?: () => void;
   onVisibleCameraCount?: (count: number) => void;
+  pinDrop?: boolean;
+  pinAnchor?: PinAnchor | null;
+  onPinChange?: (lat: number, lng: number) => void;
+  onLongPress?: (lat: number, lng: number) => void;
 }
 
 function cameraViewportFromMap(map: MapLibreMap): CameraViewport {
@@ -136,7 +159,12 @@ export default function MapView({
   onSelectCamera,
   onUserPan,
   onVisibleCameraCount,
+  pinDrop = false,
+  pinAnchor = null,
+  onPinChange,
+  onLongPress,
 }: MapViewProps) {
+  const [pinLifted, setPinLifted] = useState(false);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
   const pingMarkers = useRef<Marker[]>([]);
@@ -148,6 +176,10 @@ export default function MapView({
   const onSelectCameraRef = useRef(onSelectCamera);
   const onVisibleCountRef = useRef(onVisibleCameraCount);
   const onUserPanRef = useRef(onUserPan);
+  const onPinChangeRef = useRef(onPinChange);
+  const onLongPressRef = useRef(onLongPress);
+  const pinDropRef = useRef(pinDrop);
+  const swallowClickRef = useRef(false);
   const styleReady = useRef(false);
 
   camerasRef.current = cameras;
@@ -156,6 +188,9 @@ export default function MapView({
   onSelectCameraRef.current = onSelectCamera;
   onVisibleCountRef.current = onVisibleCameraCount;
   onUserPanRef.current = onUserPan;
+  onPinChangeRef.current = onPinChange;
+  onLongPressRef.current = onLongPress;
+  pinDropRef.current = pinDrop;
 
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
@@ -187,9 +222,38 @@ export default function MapView({
     });
     map.on("moveend", scheduleViewport);
     map.on("zoomend", scheduleViewport);
-    map.on("dragstart", () => onUserPanRef.current?.());
+    map.on("dragstart", () => {
+      clearPress();
+      onUserPanRef.current?.();
+    });
+
+    const emitPin = () => {
+      if (!pinDropRef.current) return;
+      const c = map.getCenter();
+      onPinChangeRef.current?.(c.lat, c.lng);
+    };
+    let pinRaf = 0;
+    map.on("movestart", () => {
+      if (pinDropRef.current) setPinLifted(true);
+    });
+    map.on("move", () => {
+      if (!pinDropRef.current || pinRaf) return;
+      pinRaf = requestAnimationFrame(() => {
+        pinRaf = 0;
+        emitPin();
+      });
+    });
+    map.on("moveend", () => {
+      if (pinRaf) {
+        cancelAnimationFrame(pinRaf);
+        pinRaf = 0;
+      }
+      setPinLifted(false);
+      emitPin();
+    });
 
     map.on("click", "tp-camera-clusters", (e) => {
+      if (pinDropRef.current || swallowClickRef.current) return;
       const feature = e.features?.[0];
       if (!feature || feature.geometry.type !== "Point") return;
       const clusterId = feature.properties?.cluster_id as number | undefined;
@@ -205,27 +269,113 @@ export default function MapView({
     });
 
     map.on("click", "tp-camera-point", (e) => {
+      if (pinDropRef.current || swallowClickRef.current) return;
       const id = e.features?.[0]?.properties?.id as string | undefined;
       if (!id) return;
       const cam = camerasRef.current.find((c) => c.id === id);
       if (cam) onSelectCameraRef.current?.(cam);
     });
 
+    map.on("click", (event) => {
+      if (swallowClickRef.current) return;
+      if (!pinDropRef.current) return;
+      map.easeTo({
+        center: [event.lngLat.lng, event.lngLat.lat],
+        duration: 320,
+      });
+    });
+
+    const canvasContainer = map.getCanvasContainer();
+    const activePointers = new Set<number>();
+    let press: { id: number; x: number; y: number; timer: number } | null = null;
+    let swallowTimer = 0;
+
+    function clearPress() {
+      if (!press) return;
+      window.clearTimeout(press.timer);
+      press = null;
+    }
+
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target?.closest("a, button, input, textarea")) return;
+      activePointers.add(event.pointerId);
+      if (activePointers.size > 1) {
+        clearPress();
+        return;
+      }
+      if (event.pointerType === "mouse" && event.button !== 0) return;
+      clearPress();
+      const startX = event.clientX;
+      const startY = event.clientY;
+      const timer = window.setTimeout(() => {
+        press = null;
+        swallowClickRef.current = true;
+        window.clearTimeout(swallowTimer);
+        swallowTimer = window.setTimeout(() => {
+          swallowClickRef.current = false;
+        }, 450);
+        const rect = map.getCanvas().getBoundingClientRect();
+        const point = map.unproject([startX - rect.left, startY - rect.top]);
+        try {
+          navigator.vibrate?.(10);
+        } catch {
+          /* haptic is optional */
+        }
+        onLongPressRef.current?.(point.lat, point.lng);
+      }, LONG_PRESS_MS);
+      press = { id: event.pointerId, x: startX, y: startY, timer };
+    };
+
+    const onPointerMove = (event: PointerEvent) => {
+      if (!press || event.pointerId !== press.id) return;
+      if (
+        Math.hypot(event.clientX - press.x, event.clientY - press.y) >
+        LONG_PRESS_SLOP_PX
+      ) {
+        clearPress();
+      }
+    };
+
+    const onPointerEnd = (event: PointerEvent) => {
+      activePointers.delete(event.pointerId);
+      if (press && event.pointerId === press.id) clearPress();
+    };
+
+    const onContextMenu = (event: Event) => {
+      event.preventDefault();
+    };
+
+    canvasContainer.addEventListener("pointerdown", onPointerDown);
+    canvasContainer.addEventListener("pointermove", onPointerMove);
+    canvasContainer.addEventListener("pointerup", onPointerEnd);
+    canvasContainer.addEventListener("pointercancel", onPointerEnd);
+    canvasContainer.addEventListener("contextmenu", onContextMenu);
+    map.on("wheel", clearPress);
+
     map.on("mouseenter", "tp-camera-clusters", () => {
       map.getCanvas().style.cursor = "pointer";
     });
     map.on("mouseleave", "tp-camera-clusters", () => {
-      map.getCanvas().style.cursor = "";
+      map.getCanvas().style.cursor = pinDropRef.current ? "crosshair" : "";
     });
     map.on("mouseenter", "tp-camera-point", () => {
       map.getCanvas().style.cursor = "pointer";
     });
     map.on("mouseleave", "tp-camera-point", () => {
-      map.getCanvas().style.cursor = "";
+      map.getCanvas().style.cursor = pinDropRef.current ? "crosshair" : "";
     });
 
     return () => {
       if (timer) clearTimeout(timer);
+      clearPress();
+      window.clearTimeout(swallowTimer);
+      if (pinRaf) cancelAnimationFrame(pinRaf);
+      canvasContainer.removeEventListener("pointerdown", onPointerDown);
+      canvasContainer.removeEventListener("pointermove", onPointerMove);
+      canvasContainer.removeEventListener("pointerup", onPointerEnd);
+      canvasContainer.removeEventListener("pointercancel", onPointerEnd);
+      canvasContainer.removeEventListener("contextmenu", onContextMenu);
       pingMarkers.current.forEach((m) => m.remove());
       pingMarkers.current = [];
       userMarker.current?.remove();
@@ -370,8 +520,11 @@ export default function MapView({
       const el = pingMarkerEl(ping, opacity);
       el.addEventListener("click", (ev) => {
         ev.stopPropagation();
+        ev.preventDefault();
+        if (swallowClickRef.current || pinDropRef.current) return;
         onSelectPing?.(ping);
       });
+      el.style.pointerEvents = pinDropRef.current ? "none" : "auto";
       const marker = new maplibregl.Marker({ element: el, anchor: "center" })
         .setLngLat([ping.lng, ping.lat])
         .addTo(map);
@@ -433,25 +586,102 @@ export default function MapView({
 
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !followUser || !userPos) return;
+    if (!map || !followUser || !userPos || pinDrop) return;
     map.easeTo({
       center: [userPos.lng, userPos.lat],
       bearing: headingUp && heading != null ? heading : map.getBearing(),
       duration: 450,
     });
-  }, [followUser, headingUp, userPos, heading]);
+  }, [followUser, headingUp, userPos, heading, pinDrop]);
 
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
-    if (!headingUp) {
+    if (!headingUp && !pinDrop) {
       map.easeTo({ bearing: 0, duration: 400 });
     }
-  }, [headingUp]);
+  }, [headingUp, pinDrop]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    if (pinDrop) map.doubleClickZoom.disable();
+    else map.doubleClickZoom.enable();
+    map.getCanvas().style.cursor = pinDrop ? "crosshair" : "";
+    if (!pinDrop) {
+      setPinLifted(false);
+      return;
+    }
+
+    const applyAnchor = () => {
+      if (!pinAnchor || pinAnchor.kind === "center") {
+        const zoom = map.getZoom();
+        const minZoom = pinAnchor?.minZoom;
+        if (minZoom != null && zoom < minZoom) {
+          map.easeTo({ zoom: minZoom, duration: PIN_EASE_MS });
+        }
+        const c = map.getCenter();
+        onPinChangeRef.current?.(c.lat, c.lng);
+        return;
+      }
+      const zoom = map.getZoom();
+      const nextZoom =
+        pinAnchor.minZoom != null ? Math.max(zoom, pinAnchor.minZoom) : zoom;
+      const current = map.getCenter();
+      const dist = distanceKm(
+        current.lat,
+        current.lng,
+        pinAnchor.lat,
+        pinAnchor.lng
+      );
+      map.easeTo({
+        center: [pinAnchor.lng, pinAnchor.lat],
+        zoom: nextZoom,
+        duration: dist > PIN_JUMP_KM ? 0 : PIN_EASE_MS,
+      });
+      onPinChangeRef.current?.(pinAnchor.lat, pinAnchor.lng);
+    };
+
+    if (map.loaded()) applyAnchor();
+    else map.once("load", applyAnchor);
+    return () => {
+      map.off("load", applyAnchor);
+    };
+  }, [pinDrop, pinAnchor]);
+
+  useEffect(() => {
+    const allow = pinDrop ? "none" : "auto";
+    for (const marker of pingMarkers.current) {
+      marker.getElement().style.pointerEvents = allow;
+    }
+    if (userMarker.current) {
+      userMarker.current.getElement().style.pointerEvents = allow;
+    }
+    if (placeMarker.current) {
+      placeMarker.current.getElement().style.pointerEvents = allow;
+    }
+  }, [pinDrop, pings, userPos, selectedPlace]);
 
   return (
     <div className="relative h-full w-full">
       <div ref={containerRef} className="h-full w-full" />
+      {pinDrop && (
+        <div className="tp-pin-anchor" data-testid="pin-drop-target" aria-hidden>
+          <div className={`tp-pin-float ${pinLifted ? "is-up" : ""}`}>
+            <svg width="46" height="56" viewBox="0 0 46 56" className="block">
+              <path
+                d="M23 1.5c-10.2 0-18.5 8.1-18.5 18.1 0 12.6 18.5 36.4 18.5 36.4s18.5-23.8 18.5-36.4C41.5 9.6 33.2 1.5 23 1.5z"
+                fill="#e11d48"
+                stroke="#fff"
+                strokeWidth="2.5"
+              />
+              <circle cx="23" cy="19.2" r="6.2" fill="#fff" />
+              <circle cx="23" cy="19.2" r="2.4" fill="#e11d48" />
+            </svg>
+          </div>
+          <div className={`tp-pin-shadow ${pinLifted ? "is-up" : ""}`} />
+        </div>
+      )}
     </div>
   );
 }
