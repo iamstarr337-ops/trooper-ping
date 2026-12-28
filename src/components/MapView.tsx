@@ -124,12 +124,36 @@ function selectVisibleCameras(cameras: Camera[], map: L.Map): Camera[] {
     .map((x) => x.cam);
 }
 
+export interface CameraViewport {
+  minLat: number;
+  maxLat: number;
+  minLng: number;
+  maxLng: number;
+  lat: number;
+  lng: number;
+}
+
+function cameraViewportFromMap(map: L.Map): CameraViewport {
+  const b = map.getBounds().pad(CAMERA_BOUNDS_PAD);
+  const c = map.getCenter();
+  return {
+    minLat: b.getSouth(),
+    maxLat: b.getNorth(),
+    minLng: b.getWest(),
+    maxLng: b.getEast(),
+    lat: c.lat,
+    lng: c.lng,
+  };
+}
+
 function VisibleCameraLayer({
   cameras,
   icon,
+  onViewportChange,
 }: {
   cameras: Camera[];
   icon: L.DivIcon;
+  onViewportChange?: (viewport: CameraViewport) => void;
 }) {
   const map = useMap();
   const [visible, setVisible] = useState<Camera[]>([]);
@@ -137,7 +161,8 @@ function VisibleCameraLayer({
 
   const refresh = useCallback(() => {
     setVisible(selectVisibleCameras(cameras, map));
-  }, [cameras, map]);
+    onViewportChange?.(cameraViewportFromMap(map));
+  }, [cameras, map, onViewportChange]);
 
   useEffect(() => {
     refresh();
@@ -223,12 +248,27 @@ function CameraPopupBody({ camera }: { camera: Camera }) {
   const showSource = camera.state !== "TN" && !!camera.sourceUrl;
   const isHls =
     !!videoUrl &&
-    (videoUrl.endsWith(".m3u8") || videoUrl.includes("/playlist.m3u8"));
+    (videoUrl.includes(".m3u8") || videoUrl.includes("/playlist.m3u8"));
   const videoLinkLabel = isHls
     ? "Open live stream (HLS)"
     : "Open video / stream";
   const sourceLabel =
     camera.state === "MS" ? "View on MDOT" : "Source";
+  const [hlsNative, setHlsNative] = useState(false);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+
+  useEffect(() => {
+    const el = videoRef.current;
+    if (!el || !isHls) {
+      setHlsNative(false);
+      return;
+    }
+    const supported = Boolean(
+      el.canPlayType("application/vnd.apple.mpegurl") ||
+        el.canPlayType("application/x-mpegURL")
+    );
+    setHlsNative(supported);
+  }, [isHls, videoUrl]);
 
   return (
     <div className="text-sm min-w-[180px] max-w-[240px]">
@@ -256,6 +296,21 @@ function CameraPopupBody({ camera }: { camera: Camera }) {
           }}
         />
       )}
+      {isHls && videoUrl && (
+        <video
+          ref={videoRef}
+          src={hlsNative ? videoUrl : undefined}
+          className={`mt-2 w-full rounded border border-gray-200 bg-black ${
+            hlsNative ? "" : "hidden"
+          }`}
+          style={{ maxHeight: 150 }}
+          playsInline
+          controls
+          autoPlay
+          muted
+          onError={() => setHlsNative(false)}
+        />
+      )}
       {smartWayUrl ? (
         <>
           <a
@@ -278,7 +333,8 @@ function CameraPopupBody({ camera }: { camera: Camera }) {
           )}
         </>
       ) : (
-        videoUrl && (
+        videoUrl &&
+        (!isHls || !hlsNative) && (
           <a
             href={videoUrl}
             target="_blank"
@@ -300,7 +356,7 @@ function CameraPopupBody({ camera }: { camera: Camera }) {
         </a>
       )}
       <p className="mt-2 text-[10px] text-gray-500 leading-snug">
-        As-is DOT feed; not affiliated
+        {camera.credit} · as-is DOT feed; not affiliated
       </p>
     </div>
   );
@@ -316,6 +372,7 @@ interface MapViewProps {
   demo?: boolean;
   cameras?: Camera[];
   showCameras?: boolean;
+  onCameraViewport?: (viewport: CameraViewport) => void;
 }
 
 export default function MapView({
@@ -327,6 +384,7 @@ export default function MapView({
   demo = false,
   cameras = [],
   showCameras = false,
+  onCameraViewport,
 }: MapViewProps) {
   const uIcon = useMemo(() => userIcon(), []);
   const cIcon = useMemo(() => cameraIcon(), []);
@@ -408,8 +466,12 @@ export default function MapView({
           );
         })}
 
-        {showCameras && cameras.length > 0 && (
-          <VisibleCameraLayer cameras={cameras} icon={cIcon} />
+        {showCameras && (
+          <VisibleCameraLayer
+            cameras={cameras}
+            icon={cIcon}
+            onViewportChange={onCameraViewport}
+          />
         )}
       </MapContainer>
       {demo && (

@@ -1,35 +1,30 @@
-# TrooperPing camera feeds — Mississippi & Tennessee
+# TrooperPing camera feeds — 34 state DOTs
 
-**Implemented:** 2026-09-22  
-**Arkansas:** ON HOLD (ARDOT ToU bans third-party embedding) — no adapter in this app.
-
-## Endpoints used
-
-### Tennessee — TDOT SmartWay Open Data
-- **GET** `https://www.tdot.tn.gov/opendata/api/public/RoadwayCameras`
-- **Header:** `ApiKey: <TDOT_API_KEY>` (server-only; falls back to the public key embedded in `https://smartway.tn.gov/config/config.prod.json`)
-- **Filter:** `active === "true"` (case-insensitive)
-- **Fields mapped:** id → `tn-{id}`, title/description, lat, lng, thumbnailUrl → snapshotUrl, httpsVideoUrl → videoUrl
-- **Credit:** Tennessee DOT (TDOT SmartWay)
-- **List cache TTL:** ~5 minutes (in-memory)
-
-### Mississippi — MDOT Traffic
-- **List POST** `https://www.mdottraffic.com/Default.aspx/LoadCameraData`
-  - Headers: `Content-Type: application/json; charset=utf-8`, `X-Requested-With: XMLHttpRequest`
-  - Body: `{}`
-  - Payload: `{ d: [ { markerid, tooltip, lat, lon, framehtml, ... } ] }`
-  - Site id from `markerid` `camsite_{N}` or `framehtml` `camerasite.aspx?site=N`
-  - List pins use lat/lon + tooltip only (no snapshot in this payload)
-- **Bubble (lazy, on popup)** `https://www.mdottraffic.com/mapbubbles/camerasite.aspx?site={N}`
-  - Parsed for `javaimgsrc` thumbnail URL and `streamcam.aspx?cam=` link
-  - Server route: `GET /api/cameras/ms/:siteId`
-  - Bubble cache TTL: ~10 minutes (in-memory)
-- **Credit:** Mississippi DOT (MDOT Traffic)
+**Updated:** 2026-12-28  
+Coverage is loaded **per viewport / requested states**. A bare `GET /api/cameras` still defaults to **MS + TN** so older callers do not download ~40k cameras at once.
 
 ## App API
-- `GET /api/cameras?states=MS,TN` — optional `lat,lng,radiusKm`
+- `GET /api/cameras?meta=1` — `{ supportedStates }` for all 34 states
+- `GET /api/cameras?states=CA,TX` — fetch only the listed states
+- `GET /api/cameras?lat=&lng=&radiusKm=` — fetch supported states intersecting the radius
+- `GET /api/cameras?minLat=&maxLat=&minLng=&maxLng=` — fetch states intersecting the viewport
 - `GET /api/cameras/ms/:siteId` — MS snapshot/video resolution
-- `GET /api/cameras/:id` — detail (`ms-{N}` or `tn-{id}`)
+- `GET /api/cameras/:id` — detail (`ms-{N}`, `tn-{id}`, or `{state}-…`)
+- `GET /api/cameras/proxy?url=` — HTTPS proxy for allowlisted HTTP snapshot hosts (HI GoAkamai, NMRoads)
+- `GET /api/cameras/tx/:id` — decode TxDOT base64 JPEG (`district|icdId`)
+
+## Adapter families
+- Existing: `tennessee.ts`, `mississippi.ts`
+- IBI 511 JSON: AK, AZ, CT, FL, GA, ID, ME, NH, NV, PA, UT, VT, WI (`ibi511.ts`)
+- ArcGIS: CA, HI, IA, IL, LA, NC, ND, OR, WA (`arcgis.ts` + `arcgisStates.ts`)
+- Castle Rock / 511 GraphQL: IN, KS, NE (`graphql511.ts`)
+- Dedicated: AL, DE, MD, MI, MO, NM, TX
+
+## Runtime notes
+- Per-state in-memory list cache ~7 minutes, LRU capped at 10 states
+- At most 6 states fetched per request
+- DOT fetches use `AbortSignal.timeout(10000)` and `Promise.allSettled`
+- HLS-only feeds: DE, MD, MO (plus HLS where a state publishes it)
 
 ## Disclaimer
-As-is DOT feed; not affiliated with MDOT, TDOT, or any state agency.
+As-is DOT feed; not affiliated with any state agency.

@@ -37,9 +37,15 @@ export async function fetchMississippiCameras(): Promise<Camera[]> {
     headers: {
       "Content-Type": "application/json; charset=utf-8",
       "X-Requested-With": "XMLHttpRequest",
+      Accept: "application/json, text/javascript, */*; q=0.01",
+      Origin: "https://www.mdottraffic.com",
+      Referer: "https://www.mdottraffic.com/",
+      "User-Agent":
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
     },
     body: "{}",
     cache: "no-store",
+    signal: AbortSignal.timeout(10_000),
   });
   if (!res.ok) {
     throw new Error(`MDOT cameras HTTP ${res.status}`);
@@ -138,6 +144,7 @@ export async function fetchMississippiBubble(
       "User-Agent": "TrooperPing/1.0 (traffic-camera preview)",
     },
     cache: "no-store",
+    signal: AbortSignal.timeout(10_000),
   });
   if (!res.ok) {
     throw new Error(`MDOT bubble HTTP ${res.status}`);
