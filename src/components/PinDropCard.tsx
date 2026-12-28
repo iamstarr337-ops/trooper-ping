@@ -153,7 +153,9 @@ export default function PinDropCard({
             className="tp-glass rounded-[24px] px-4 py-4 shadow-2xl"
           >
             <p className="text-base font-extrabold tracking-tight">
-              📍 Trooper pin dropped
+              {type === "speed_check"
+                ? "Speed check dropped"
+                : "📍 Trooper pin dropped"}
             </p>
             <p className="mt-1 truncate text-sm text-zinc-200">{doneLabel}</p>
             <p className="mt-0.5 font-mono text-[11px] text-zinc-400">
@@ -207,13 +209,13 @@ export default function PinDropCard({
               Pan the map or tap a spot. No typing needed.
             </p>
 
-            <div className="mt-2 grid grid-cols-2 gap-2">
+            <div className="mt-2 grid grid-cols-3 gap-1.5">
               <button
                 type="button"
                 data-testid="ping-type-moving"
                 aria-pressed={type === "moving"}
                 onClick={() => setType("moving")}
-                className={`rounded-2xl border px-2 py-3 text-sm font-bold ${
+                className={`rounded-2xl border px-1.5 py-3 text-[12px] font-bold leading-tight ${
                   type === "moving"
                     ? "border-orange-300 bg-orange-500/25 text-orange-100"
                     : "border-white/10 bg-black/20 text-zinc-300"
@@ -226,13 +228,26 @@ export default function PinDropCard({
                 data-testid="ping-type-parked"
                 aria-pressed={type === "parked"}
                 onClick={() => setType("parked")}
-                className={`rounded-2xl border px-2 py-3 text-sm font-bold ${
+                className={`rounded-2xl border px-1.5 py-3 text-[12px] font-bold leading-tight ${
                   type === "parked"
                     ? "border-red-300 bg-red-500/25 text-red-100"
                     : "border-white/10 bg-black/20 text-zinc-300"
                 }`}
               >
                 📍 Parked
+              </button>
+              <button
+                type="button"
+                data-testid="ping-type-speed-check"
+                aria-pressed={type === "speed_check"}
+                onClick={() => setType("speed_check")}
+                className={`rounded-2xl border px-1.5 py-3 text-[12px] font-bold leading-tight ${
+                  type === "speed_check"
+                    ? "border-amber-300 bg-amber-500/25 text-amber-100"
+                    : "border-white/10 bg-black/20 text-zinc-300"
+                }`}
+              >
+                Speed Check
               </button>
             </div>
 
@@ -297,7 +312,11 @@ export default function PinDropCard({
                 disabled={busy || !pin}
                 className="flex-1 rounded-2xl bg-sky-400 py-3.5 text-sm font-extrabold text-zinc-950 disabled:opacity-50"
               >
-                {busy ? "Dropping…" : "Drop Trooper Pin"}
+                {busy
+                  ? "Dropping…"
+                  : type === "speed_check"
+                    ? "Drop Speed Check"
+                    : "Drop Trooper Pin"}
               </button>
             </div>
             <p className="mt-2 text-center text-[10px] leading-relaxed text-zinc-500">

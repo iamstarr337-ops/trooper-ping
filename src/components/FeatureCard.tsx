@@ -1,7 +1,7 @@
 "use client";
 
 import type { Camera } from "@/lib/cameras/types";
-import type { Ping } from "@/lib/types";
+import { pingFreshnessAt, pingTypeLabel, type Ping } from "@/lib/types";
 import type { PlaceResult } from "@/lib/places";
 import { formatDistanceMiles } from "@/lib/places";
 import CameraFeed from "./CameraFeed";
@@ -41,13 +41,13 @@ export default function FeatureCard({
             {ping && (
               <>
                 <p className="text-[11px] font-bold uppercase tracking-wider text-orange-300">
-                  Trooper ping
+                  {ping.type === "speed_check" ? "Speed check" : "Trooper ping"}
                 </p>
                 <h2 className="text-lg font-extrabold tracking-tight">
-                  {ping.type === "moving" ? "Moving" : "Parked / Posted"}
+                  {pingTypeLabel(ping.type)}
                 </h2>
                 <p className="text-xs text-zinc-400">
-                  {ageLabel(ping.createdAt)}
+                  {ageLabel(pingFreshnessAt(ping))}
                   {ping.anonymous ? " · anon" : ""}
                   {distanceKm != null ? ` · ${formatDistanceMiles(distanceKm)}` : ""}
                 </p>

@@ -101,14 +101,27 @@ function cameraViewportFromMap(map: MapLibreMap): CameraViewport {
 
 function pingMarkerEl(ping: Ping, opacity: number): HTMLDivElement {
   const el = document.createElement("div");
-  const color = ping.type === "moving" ? "#f97316" : "#ef4444";
+  const speedCheck = ping.type === "speed_check";
+  const color = speedCheck
+    ? "#eab308"
+    : ping.type === "moving"
+      ? "#f97316"
+      : "#ef4444";
   el.className = "tp-ping-marker";
   el.style.opacity = String(opacity);
+  const glyph = speedCheck
+    ? `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <circle cx="12" cy="13" r="2.4" fill="#fff"/>
+        <path d="M12 13l6-4" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/>
+        <path d="M6.2 16.2a7.2 7.2 0 0 1 11.6-6.4" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/>
+        <path d="M8.4 17.6a4.4 4.4 0 0 1 7.2-3.8" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/>
+      </svg>`
+    : `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <path d="M12 3l8 4v5c0 5-3.4 8.4-8 9-4.6-.6-8-4-8-9V7l8-4z" fill="#fff"/>
+        <circle cx="12" cy="11" r="2.2" fill="${color}"/>
+      </svg>`;
   el.innerHTML = `<div class="tp-ping-marker-core" style="background:${color}">
-    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <path d="M12 3l8 4v5c0 5-3.4 8.4-8 9-4.6-.6-8-4-8-9V7l8-4z" fill="#fff"/>
-      <circle cx="12" cy="11" r="2.2" fill="${color}"/>
-    </svg>
+    ${glyph}
   </div>`;
   return el;
 }
@@ -717,7 +730,7 @@ export default function MapView({
     pingMarkers.current.forEach((m) => m.remove());
     pingMarkers.current = [];
     for (const ping of pings) {
-      const opacity = pingOpacity(ping.createdAt);
+      const opacity = pingOpacity(ping.freshAt || ping.createdAt);
       if (opacity <= 0) continue;
       const el = pingMarkerEl(ping, opacity);
       el.addEventListener("click", (ev) => {

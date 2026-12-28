@@ -6,7 +6,7 @@ import { getSessionFromCookies } from "@/lib/session";
 import {
   DEFAULT_RADIUS_KM,
   MAX_NOTE_LENGTH,
-  PingType,
+  parsePingType,
 } from "@/lib/types";
 
 function clientKey(req: NextRequest): string {
@@ -98,7 +98,7 @@ export async function POST(req: NextRequest) {
   const b = body as Record<string, unknown>;
   const lat = Number(b.lat);
   const lng = Number(b.lng);
-  const type = b.type as PingType;
+  const type = parsePingType(b.type);
   const note =
     typeof b.note === "string" ? b.note.trim().slice(0, MAX_NOTE_LENGTH) : undefined;
   const anonymous = b.anonymous !== false;
@@ -106,9 +106,9 @@ export async function POST(req: NextRequest) {
   if (!isValidLatLng(lat, lng)) {
     return NextResponse.json({ error: "invalid_location" }, { status: 400 });
   }
-  if (type !== "moving" && type !== "parked") {
+  if (!type) {
     return NextResponse.json(
-      { error: "type must be moving or parked" },
+      { error: "type must be moving, parked, or speed_check" },
       { status: 400 }
     );
   }

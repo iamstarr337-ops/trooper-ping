@@ -7,6 +7,10 @@ import { estimateMph, type SpeedSample } from "@/lib/gpsSpeed";
 import { useLiveGps, type LiveGpsFix } from "@/hooks/useLiveGps";
 import GpsPromptCard from "./GpsPromptCard";
 import PinDropCard from "./PinDropCard";
+import ProximityAlertCard from "./ProximityAlertCard";
+import VoiceAlertsToggle from "./VoiceAlertsToggle";
+import { useProximityAlerts } from "@/hooks/useProximityAlerts";
+import type { PingType, PingVote } from "@/lib/types";
 import type { PinAnchor } from "./MapView";
 import PaywallModal from "./PaywallModal";
 import Speedometer from "./Speedometer";
@@ -97,6 +101,7 @@ export default function TrooperPingApp() {
   const [sheetSnap, setSheetSnap] = useState<SheetSnap>("collapsed");
   const [menuOpen, setMenuOpen] = useState(false);
   const [selectedPing, setSelectedPing] = useState<Ping | null>(null);
+  const [voteBusy, setVoteBusy] = useState(false);
   const [selectedCamera, setSelectedCamera] = useState<Camera | null>(null);
   const [selectedPlace, setSelectedPlace] = useState<PlaceResult | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
@@ -304,6 +309,16 @@ export default function TrooperPingApp() {
   }, [fetchPings]);
 
   const gps = useLiveGps(onGpsFix);
+  const travelHeading =
+    speedMph != null && speedMph >= 5 && geoHeading != null
+      ? geoHeading
+      : heading;
+  const proximity = useProximityAlerts({
+    enabled: subscribed && gps.tracking && userPos != null,
+    origin: userPos,
+    headingDeg: travelHeading,
+    pings: subscribed ? pings : [],
+  });
 
   // Complete Checkout return + load me
   useEffect(() => {
@@ -475,7 +490,7 @@ export default function TrooperPingApp() {
   async function handleDropPin(data: {
     lat: number;
     lng: number;
-    type: "moving" | "parked";
+    type: PingType;
     note?: string;
     anonymous: boolean;
     label: string;
@@ -501,7 +516,9 @@ export default function TrooperPingApp() {
       const j = await res.json().catch(() => ({}));
       throw new Error(j.error || "Report failed");
     }
-    showToast(`Trooper pin dropped · ${data.label}`);
+    showToast(
+      `${data.type === "speed_check" ? "Speed check dropped" : "Trooper pin dropped"} · ${data.label}`
+    );
     if (!subscribed) {
       window.setTimeout(() => {
         showToast("Unlock live locations with Pro ($5.99/mo)");
@@ -531,6 +548,68 @@ export default function TrooperPingApp() {
       }
     } catch {
       showToast("Could not flag");
+    }
+  }
+
+  async function handleAlertVote(id: string, vote: PingVote) {
+    if (!subscribed) {
+      setPaywallOpen(true);
+      return;
+    }
+    if (voteBusy) return;
+    setVoteBusy(true);
+    try {
+      const res = await fetch(`/api/pings/${id}/vote`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ vote }),
+      });
+      if (res.status === 402) {
+        setPaywallOpen(true);
+        return;
+      }
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast(data.error === "not_found" ? "That pin is already gone" : "Could not save vote");
+        if (data.error === "not_found") {
+          setPings((prev) => prev.filter((ping) => ping.id !== id));
+        }
+        return;
+      }
+      if (data.cleared) {
+        setPings((prev) => prev.filter((ping) => ping.id !== id));
+        setSelectedPing((prev) => (prev?.id === id ? null : prev));
+        showToast("Marked gone — pin cleared");
+        return;
+      }
+      setPings((prev) =>
+        prev.map((ping) =>
+          ping.id === id
+            ? {
+                ...ping,
+                confirmations: Number(data.confirmations) || ping.confirmations,
+                goneVotes: Number(data.goneVotes) || ping.goneVotes,
+                freshAt:
+                  typeof data.freshAt === "string" ? data.freshAt : ping.freshAt,
+              }
+            : ping
+        )
+      );
+      if (vote === "still") {
+        showToast(
+          data.duplicate
+            ? "You already confirmed this pin"
+            : "Still there — thanks"
+        );
+      } else {
+        showToast(
+          data.duplicate ? "You already marked this gone" : "Gone vote recorded"
+        );
+      }
+    } catch {
+      showToast("Could not save vote");
+    } finally {
+      setVoteBusy(false);
     }
   }
 
@@ -863,6 +942,15 @@ export default function TrooperPingApp() {
         />
       )}
 
+      {subscribed && proximity.banner && (
+        <ProximityAlertCard
+          banner={proximity.banner}
+          busy={voteBusy}
+          onVote={(id, vote) => void handleAlertVote(id, vote)}
+          onDismiss={proximity.dismissBanner}
+        />
+      )}
+
       {/* Right-edge floating controls */}
       <div
         className={`pointer-events-none absolute right-3 z-20 flex -translate-y-1/2 flex-col items-end gap-2 pr-[var(--tp-safe-right)] ${
@@ -970,8 +1058,14 @@ export default function TrooperPingApp() {
         </button>
       </div>
 
-      {/* Speedometer above the collapsed sheet */}
-      <div className="tp-speedo pointer-events-none absolute left-3 z-20 pl-[var(--tp-safe-left)]">
+      {/* Speedometer and voice toggle above the collapsed sheet */}
+      <div className="tp-speedo pointer-events-none absolute left-3 z-20 flex flex-col items-start gap-2 pl-[var(--tp-safe-left)]">
+        {subscribed && (
+          <VoiceAlertsToggle
+            enabled={proximity.voiceEnabled}
+            onToggle={proximity.toggleVoice}
+          />
+        )}
         <Speedometer
           mph={speedMph}
           active={speedMph != null}
