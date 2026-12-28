@@ -164,6 +164,20 @@ function placeMarkerEl(): HTMLDivElement {
   return el;
 }
 
+/** MapLibre compact attribution starts expanded; keep only the ⓘ button until tapped. */
+function collapseMapAttribution(map: MapLibreMap) {
+  const attrib = map
+    .getContainer()
+    .querySelector<HTMLDetailsElement>("details.maplibregl-ctrl-attrib");
+  if (!attrib) return;
+  attrib.classList.add("maplibregl-compact");
+  attrib.classList.remove("maplibregl-compact-show");
+  attrib.removeAttribute("open");
+  attrib.open = false;
+  const button = attrib.querySelector(".maplibregl-ctrl-attrib-button");
+  button?.setAttribute("aria-expanded", "false");
+}
+
 function showPoisEarlier(map: MapLibreMap) {
   const ranges: Array<[string, number]> = [
     ["poi_r1", 13],
@@ -598,10 +612,12 @@ export default function MapView({
       style: "https://tiles.openfreemap.org/styles/liberty",
       center: [center.lng, center.lat],
       zoom: 12,
-      attributionControl: { compact: true },
+      attributionControl: false,
       dragRotate: true,
       pitchWithRotate: false,
     });
+    map.addControl(new maplibregl.AttributionControl({ compact: true }));
+    collapseMapAttribution(map);
     mapRef.current = map;
 
     const emitViewport = () => {
@@ -618,6 +634,7 @@ export default function MapView({
       styleReady.current = true;
       showPoisEarlier(map);
       emitViewport();
+      collapseMapAttribution(map);
     });
     map.on("moveend", scheduleViewport);
     map.on("zoomend", scheduleViewport);
@@ -843,10 +860,14 @@ export default function MapView({
             routesToGeoJson(navRoutesRef.current, navActiveIdRef.current),
             trafficToGeoJson(navRoutesRef.current, navActiveIdRef.current)
           );
+          collapseMapAttribution(map);
         });
       } catch {
         if (!cancelled) {
           map.setStyle("https://tiles.openfreemap.org/styles/liberty");
+          map.once("style.load", () => {
+            if (!cancelled) collapseMapAttribution(map);
+          });
         }
       }
     })();
