@@ -25,7 +25,7 @@ export default function PaywallModal({
         className="absolute inset-0 bg-black/70 backdrop-blur-sm"
         onClick={onClose}
       />
-      <div className="relative w-full max-w-md mx-3 mb-3 sm:mb-0 rounded-2xl bg-zinc-900 border border-zinc-700 shadow-2xl p-6 text-zinc-100">
+      <div className="tp-glass relative mx-3 mb-3 w-full max-w-md rounded-[24px] p-6 shadow-2xl sm:mb-0">
         <div className="flex justify-center mb-4">
           <img
             src="/brand/logo.png"

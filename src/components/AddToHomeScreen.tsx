@@ -93,7 +93,7 @@ export default function AddToHomeScreen() {
   return (
     <>
       <div className="pointer-events-auto flex w-full justify-center">
-        <div className="flex items-center gap-1 rounded-full border border-zinc-600/90 bg-zinc-900/95 py-1 pl-1.5 pr-1 shadow-lg backdrop-blur-md">
+        <div className="tp-glass flex items-center gap-1 rounded-full py-1 pl-1.5 pr-1 shadow-lg">
           <button
             type="button"
             onClick={handleAdd}

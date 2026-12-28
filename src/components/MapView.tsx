@@ -1,128 +1,23 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-  MapContainer,
-  TileLayer,
+import { useEffect, useRef } from "react";
+import maplibregl, {
+  GeoJSONSource,
+  Map as MapLibreMap,
   Marker,
-  Popup,
-  CircleMarker,
-  useMap,
-  useMapEvents,
-} from "react-leaflet";
-import L from "leaflet";
+} from "maplibre-gl";
 import { Ping, pingOpacity } from "@/lib/types";
 import type { Camera } from "@/lib/cameras/types";
-import { distanceKm } from "@/lib/geo";
-import "leaflet/dist/leaflet.css";
+import type { PlaceResult } from "@/lib/places";
+import {
+  loadMapStyle,
+  type MapStyleId,
+} from "@/lib/mapStyles";
+import "maplibre-gl/dist/maplibre-gl.css";
 
 const CAMERA_BOUNDS_PAD = 0.1;
 const CAMERA_REFRESH_DEBOUNCE_MS = 175;
-const MAX_VISIBLE_CAMERAS = 280;
-
-function Recenter({
-  lat,
-  lng,
-  zoom,
-}: {
-  lat: number;
-  lng: number;
-  zoom?: number;
-}) {
-  const map = useMap();
-  useEffect(() => {
-    map.setView([lat, lng], zoom ?? map.getZoom(), { animate: true });
-  }, [lat, lng, zoom, map]);
-  return null;
-}
-
-function userIcon() {
-  return L.divIcon({
-    className: "",
-    html: `<div style="
-      width:18px;height:18px;border-radius:50%;
-      background:#38bdf8;border:3px solid #fff;
-      box-shadow:0 0 0 6px rgba(56,189,248,0.35);
-    "></div>`,
-    iconSize: [18, 18],
-    iconAnchor: [9, 9],
-  });
-}
-
-function trooperIcon(type: string, opacity: number) {
-  const color = type === "moving" ? "#f97316" : "#ef4444";
-  return L.divIcon({
-    className: "",
-    html: `<div style="
-      opacity:${opacity};
-      width:28px;height:28px;border-radius:50%;
-      background:${color};border:2px solid #fff;
-      display:flex;align-items:center;justify-content:center;
-      box-shadow:0 2px 8px rgba(0,0,0,0.5);
-      font-size:14px;line-height:1;
-    ">🚓</div>`,
-    iconSize: [28, 28],
-    iconAnchor: [14, 14],
-    popupAnchor: [0, -14],
-  });
-}
-
-function cameraIcon() {
-  return L.divIcon({
-    className: "",
-    html: `<div style="
-      width:22px;height:22px;border-radius:6px;
-      background:#334155;border:2px solid #94a3b8;
-      display:flex;align-items:center;justify-content:center;
-      box-shadow:0 1px 6px rgba(0,0,0,0.45);
-    " title="Camera">
-      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-        <rect x="2" y="7" width="14" height="10" rx="2" fill="#94a3b8"/>
-        <path d="M16 10l5-2v8l-5-2V10z" fill="#64748b"/>
-        <circle cx="9" cy="12" r="2.5" fill="#1e293b"/>
-      </svg>
-    </div>`,
-    iconSize: [22, 22],
-    iconAnchor: [11, 11],
-    popupAnchor: [0, -12],
-  });
-}
-
-function ageLabel(createdAt: string): string {
-  const mins = Math.floor((Date.now() - new Date(createdAt).getTime()) / 60_000);
-  if (mins < 1) return "just now";
-  if (mins < 60) return `${mins}m ago`;
-  const hrs = Math.floor(mins / 60);
-  return `${hrs}h ${mins % 60}m ago`;
-}
-
-function tnSmartWayUrl(camera: Camera): string {
-  const numericId = camera.id.replace(/^tn-/i, "");
-  return (
-    camera.sourceUrl ||
-    `https://smartway.tn.gov/allcams/camera/${numericId}`
-  );
-}
-
-/** Keep only cameras in (padded) viewport; hard-cap by distance to center. */
-function selectVisibleCameras(cameras: Camera[], map: L.Map): Camera[] {
-  const bounds = map.getBounds().pad(CAMERA_BOUNDS_PAD);
-  const center = map.getCenter();
-  const inBounds: Camera[] = [];
-  for (const cam of cameras) {
-    if (bounds.contains([cam.lat, cam.lng])) inBounds.push(cam);
-  }
-  if (inBounds.length <= MAX_VISIBLE_CAMERAS) return inBounds;
-
-  return inBounds
-    .map((cam) => ({
-      cam,
-      d: distanceKm(cam.lat, cam.lng, center.lat, center.lng),
-    }))
-    .sort((a, b) => a.d - b.d)
-    .slice(0, MAX_VISIBLE_CAMERAS)
-    .map((x) => x.cam);
-}
+const MAX_VISIBLE_CAMERAS = 400;
 
 export interface CameraViewport {
   minLat: number;
@@ -133,350 +28,435 @@ export interface CameraViewport {
   lng: number;
 }
 
-function cameraViewportFromMap(map: L.Map): CameraViewport {
-  const b = map.getBounds().pad(CAMERA_BOUNDS_PAD);
+interface MapViewProps {
+  center: { lat: number; lng: number };
+  userPos: { lat: number; lng: number } | null;
+  pings: Ping[];
+  flyTo?: { lat: number; lng: number; zoom?: number } | null;
+  demo?: boolean;
+  cameras?: Camera[];
+  showCameras?: boolean;
+  onCameraViewport?: (viewport: CameraViewport) => void;
+  mapStyle: MapStyleId;
+  heading?: number | null;
+  followUser?: boolean;
+  headingUp?: boolean;
+  selectedPlace?: PlaceResult | null;
+  onSelectPing?: (ping: Ping) => void;
+  onSelectCamera?: (camera: Camera) => void;
+  onUserPan?: () => void;
+  onVisibleCameraCount?: (count: number) => void;
+}
+
+function cameraViewportFromMap(map: MapLibreMap): CameraViewport {
+  const b = map.getBounds();
+  const padLat = (b.getNorth() - b.getSouth()) * CAMERA_BOUNDS_PAD;
+  const padLng = (b.getEast() - b.getWest()) * CAMERA_BOUNDS_PAD;
   const c = map.getCenter();
   return {
-    minLat: b.getSouth(),
-    maxLat: b.getNorth(),
-    minLng: b.getWest(),
-    maxLng: b.getEast(),
+    minLat: b.getSouth() - padLat,
+    maxLat: b.getNorth() + padLat,
+    minLng: b.getWest() - padLng,
+    maxLng: b.getEast() + padLng,
     lat: c.lat,
     lng: c.lng,
   };
 }
 
-function VisibleCameraLayer({
-  cameras,
-  icon,
-  onViewportChange,
-}: {
-  cameras: Camera[];
-  icon: L.DivIcon;
-  onViewportChange?: (viewport: CameraViewport) => void;
-}) {
-  const map = useMap();
-  const [visible, setVisible] = useState<Camera[]>([]);
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  const refresh = useCallback(() => {
-    setVisible(selectVisibleCameras(cameras, map));
-    onViewportChange?.(cameraViewportFromMap(map));
-  }, [cameras, map, onViewportChange]);
-
-  useEffect(() => {
-    refresh();
-  }, [refresh]);
-
-  useEffect(() => {
-    return () => {
-      if (timerRef.current) clearTimeout(timerRef.current);
-    };
-  }, []);
-
-  useMapEvents({
-    moveend() {
-      if (timerRef.current) clearTimeout(timerRef.current);
-      timerRef.current = setTimeout(refresh, CAMERA_REFRESH_DEBOUNCE_MS);
-    },
-    zoomend() {
-      if (timerRef.current) clearTimeout(timerRef.current);
-      timerRef.current = setTimeout(refresh, CAMERA_REFRESH_DEBOUNCE_MS);
-    },
-  });
-
-  return (
-    <>
-      {visible.map((cam) => (
-        <Marker
-          key={cam.id}
-          position={[cam.lat, cam.lng]}
-          icon={icon}
-          zIndexOffset={-100}
-        >
-          <Popup maxWidth={260} minWidth={180}>
-            <CameraPopupBody camera={cam} />
-          </Popup>
-        </Marker>
-      ))}
-    </>
-  );
+function pingMarkerEl(ping: Ping, opacity: number): HTMLDivElement {
+  const el = document.createElement("div");
+  const color = ping.type === "moving" ? "#f97316" : "#ef4444";
+  el.className = "tp-ping-marker";
+  el.style.opacity = String(opacity);
+  el.innerHTML = `<div class="tp-ping-marker-core" style="background:${color}">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path d="M12 3l8 4v5c0 5-3.4 8.4-8 9-4.6-.6-8-4-8-9V7l8-4z" fill="#fff"/>
+      <circle cx="12" cy="11" r="2.2" fill="${color}"/>
+    </svg>
+  </div>`;
+  return el;
 }
 
-function CameraPopupBody({ camera }: { camera: Camera }) {
-  const [snapshotUrl, setSnapshotUrl] = useState<string | null>(
-    camera.snapshotUrl ?? null
-  );
-  const [videoUrl, setVideoUrl] = useState<string | null>(
-    camera.videoUrl ?? null
-  );
-  const [loading, setLoading] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
+function userMarkerEl(): HTMLDivElement {
+  const el = document.createElement("div");
+  el.className = "tp-user-marker";
+  el.innerHTML = `<div class="tp-user-cone" data-cone></div><div class="tp-user-dot"></div>`;
+  return el;
+}
 
-  useEffect(() => {
-    setSnapshotUrl(camera.snapshotUrl ?? null);
-    setVideoUrl(camera.videoUrl ?? null);
-    setErr(null);
+function placeMarkerEl(): HTMLDivElement {
+  const el = document.createElement("div");
+  el.className = "tp-place-marker";
+  el.innerHTML = `<div class="tp-place-pin"></div>`;
+  return el;
+}
 
-    if (camera.state !== "MS") return;
-    if (camera.snapshotUrl) return;
-
-    const siteId = camera.id.replace(/^ms-/i, "");
-    let cancelled = false;
-    setLoading(true);
-    (async () => {
+function showPoisEarlier(map: MapLibreMap) {
+  const ranges: Array<[string, number]> = [
+    ["poi_r1", 13],
+    ["poi_r7", 14],
+    ["poi_r20", 15],
+    ["poi_transit", 12],
+  ];
+  for (const [id, minzoom] of ranges) {
+    if (map.getLayer(id)) {
       try {
-        const res = await fetch(`/api/cameras/ms/${siteId}`);
-        if (!res.ok) throw new Error("load failed");
-        const data = await res.json();
-        if (cancelled) return;
-        setSnapshotUrl(data.snapshotUrl || null);
-        setVideoUrl(data.videoUrl || null);
+        map.setLayerZoomRange(id, minzoom, 24);
       } catch {
-        if (!cancelled) setErr("Snapshot unavailable");
-      } finally {
-        if (!cancelled) setLoading(false);
+        /* style may omit the layer */
       }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [camera.id, camera.state, camera.snapshotUrl, camera.videoUrl]);
-
-  const smartWayUrl = camera.state === "TN" ? tnSmartWayUrl(camera) : null;
-  // TN primary link is SmartWay; skip redundant Source row.
-  const showSource = camera.state !== "TN" && !!camera.sourceUrl;
-  const isHls =
-    !!videoUrl &&
-    (videoUrl.includes(".m3u8") || videoUrl.includes("/playlist.m3u8"));
-  const videoLinkLabel = isHls
-    ? "Open live stream (HLS)"
-    : "Open video / stream";
-  const sourceLabel =
-    camera.state === "MS" ? "View on MDOT" : "Source";
-  const [hlsNative, setHlsNative] = useState(false);
-  const videoRef = useRef<HTMLVideoElement | null>(null);
-
-  useEffect(() => {
-    const el = videoRef.current;
-    if (!el || !isHls) {
-      setHlsNative(false);
-      return;
     }
-    const supported = Boolean(
-      el.canPlayType("application/vnd.apple.mpegurl") ||
-        el.canPlayType("application/x-mpegURL")
-    );
-    setHlsNative(supported);
-  }, [isHls, videoUrl]);
-
-  return (
-    <div className="text-sm min-w-[180px] max-w-[240px]">
-      <div className="font-semibold text-gray-900 leading-snug">
-        {camera.name}
-      </div>
-      <div className="text-gray-600 text-[11px] mt-0.5">{camera.credit}</div>
-      {loading && (
-        <p className="mt-2 text-[11px] text-gray-500">Loading snapshot…</p>
-      )}
-      {err && !loading && (
-        <p className="mt-2 text-[11px] text-amber-700">{err}</p>
-      )}
-      {snapshotUrl && (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img
-          src={snapshotUrl}
-          alt=""
-          className="mt-2 w-full rounded border border-gray-200 bg-gray-100"
-          style={{ maxHeight: 140, objectFit: "cover" }}
-          loading="lazy"
-          referrerPolicy="no-referrer"
-          onError={(e) => {
-            (e.target as HTMLImageElement).style.display = "none";
-          }}
-        />
-      )}
-      {isHls && videoUrl && (
-        <video
-          ref={videoRef}
-          src={hlsNative ? videoUrl : undefined}
-          className={`mt-2 w-full rounded border border-gray-200 bg-black ${
-            hlsNative ? "" : "hidden"
-          }`}
-          style={{ maxHeight: 150 }}
-          playsInline
-          controls
-          autoPlay
-          muted
-          onError={() => setHlsNative(false)}
-        />
-      )}
-      {smartWayUrl ? (
-        <>
-          <a
-            href={smartWayUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="mt-2 inline-block text-xs text-sky-700 underline"
-          >
-            Open on SmartWay
-          </a>
-          {videoUrl && (
-            <a
-              href={videoUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="mt-1 block text-[10px] text-gray-500 underline"
-            >
-              HLS stream
-            </a>
-          )}
-        </>
-      ) : (
-        videoUrl &&
-        (!isHls || !hlsNative) && (
-          <a
-            href={videoUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="mt-2 inline-block text-xs text-sky-700 underline"
-          >
-            {videoLinkLabel}
-          </a>
-        )
-      )}
-      {showSource && camera.sourceUrl && (
-        <a
-          href={camera.sourceUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="mt-1 block text-[10px] text-gray-500 underline"
-        >
-          {sourceLabel}
-        </a>
-      )}
-      <p className="mt-2 text-[10px] text-gray-500 leading-snug">
-        {camera.credit} · as-is DOT feed; not affiliated
-      </p>
-    </div>
-  );
+  }
 }
 
-interface MapViewProps {
-  center: { lat: number; lng: number };
-  userPos: { lat: number; lng: number } | null;
-  pings: Ping[];
-  onFlag: (id: string) => void;
-  flyTo?: { lat: number; lng: number; zoom?: number } | null;
-  /** Free / demo mode — limited markers, no flag */
-  demo?: boolean;
-  cameras?: Camera[];
-  showCameras?: boolean;
-  onCameraViewport?: (viewport: CameraViewport) => void;
+function camerasToGeoJson(cameras: Camera[]): GeoJSON.FeatureCollection {
+  return {
+    type: "FeatureCollection",
+    features: cameras.map((cam) => ({
+      type: "Feature",
+      geometry: { type: "Point", coordinates: [cam.lng, cam.lat] },
+      properties: { id: cam.id },
+    })),
+  };
 }
 
 export default function MapView({
   center,
   userPos,
   pings,
-  onFlag,
   flyTo,
   demo = false,
   cameras = [],
   showCameras = false,
   onCameraViewport,
+  mapStyle,
+  heading = null,
+  followUser = false,
+  headingUp = false,
+  selectedPlace = null,
+  onSelectPing,
+  onSelectCamera,
+  onUserPan,
+  onVisibleCameraCount,
 }: MapViewProps) {
-  const uIcon = useMemo(() => userIcon(), []);
-  const cIcon = useMemo(() => cameraIcon(), []);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const mapRef = useRef<MapLibreMap | null>(null);
+  const pingMarkers = useRef<Marker[]>([]);
+  const userMarker = useRef<Marker | null>(null);
+  const placeMarker = useRef<Marker | null>(null);
+  const camerasRef = useRef(cameras);
+  const showCamerasRef = useRef(showCameras);
+  const onViewportRef = useRef(onCameraViewport);
+  const onSelectCameraRef = useRef(onSelectCamera);
+  const onVisibleCountRef = useRef(onVisibleCameraCount);
+  const onUserPanRef = useRef(onUserPan);
+  const styleReady = useRef(false);
+
+  camerasRef.current = cameras;
+  showCamerasRef.current = showCameras;
+  onViewportRef.current = onCameraViewport;
+  onSelectCameraRef.current = onSelectCamera;
+  onVisibleCountRef.current = onVisibleCameraCount;
+  onUserPanRef.current = onUserPan;
+
+  useEffect(() => {
+    if (!containerRef.current || mapRef.current) return;
+    const map = new maplibregl.Map({
+      container: containerRef.current,
+      style: "https://tiles.openfreemap.org/styles/liberty",
+      center: [center.lng, center.lat],
+      zoom: 12,
+      attributionControl: { compact: true },
+      dragRotate: true,
+      pitchWithRotate: false,
+    });
+    mapRef.current = map;
+
+    const emitViewport = () => {
+      onViewportRef.current?.(cameraViewportFromMap(map));
+    };
+
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const scheduleViewport = () => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(emitViewport, CAMERA_REFRESH_DEBOUNCE_MS);
+    };
+
+    map.on("load", () => {
+      styleReady.current = true;
+      showPoisEarlier(map);
+      emitViewport();
+    });
+    map.on("moveend", scheduleViewport);
+    map.on("zoomend", scheduleViewport);
+    map.on("dragstart", () => onUserPanRef.current?.());
+
+    map.on("click", "tp-camera-clusters", (e) => {
+      const feature = e.features?.[0];
+      if (!feature || feature.geometry.type !== "Point") return;
+      const clusterId = feature.properties?.cluster_id as number | undefined;
+      const source = map.getSource("tp-cameras") as GeoJSONSource | undefined;
+      if (clusterId == null || !source) return;
+      source.getClusterExpansionZoom(clusterId).then((zoom) => {
+        const coords = feature.geometry.type === "Point"
+          ? (feature.geometry.coordinates as [number, number])
+          : null;
+        if (!coords) return;
+        map.easeTo({ center: coords, zoom });
+      }).catch(() => undefined);
+    });
+
+    map.on("click", "tp-camera-point", (e) => {
+      const id = e.features?.[0]?.properties?.id as string | undefined;
+      if (!id) return;
+      const cam = camerasRef.current.find((c) => c.id === id);
+      if (cam) onSelectCameraRef.current?.(cam);
+    });
+
+    map.on("mouseenter", "tp-camera-clusters", () => {
+      map.getCanvas().style.cursor = "pointer";
+    });
+    map.on("mouseleave", "tp-camera-clusters", () => {
+      map.getCanvas().style.cursor = "";
+    });
+    map.on("mouseenter", "tp-camera-point", () => {
+      map.getCanvas().style.cursor = "pointer";
+    });
+    map.on("mouseleave", "tp-camera-point", () => {
+      map.getCanvas().style.cursor = "";
+    });
+
+    return () => {
+      if (timer) clearTimeout(timer);
+      pingMarkers.current.forEach((m) => m.remove());
+      pingMarkers.current = [];
+      userMarker.current?.remove();
+      userMarker.current = null;
+      placeMarker.current?.remove();
+      placeMarker.current = null;
+      map.remove();
+      mapRef.current = null;
+      styleReady.current = false;
+    };
+    // Initial center only; later moves use flyTo / follow.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const style = await loadMapStyle(mapStyle);
+        if (cancelled) return;
+        map.setStyle(style as maplibregl.StyleSpecification | string);
+        map.once("style.load", () => {
+          if (cancelled) return;
+          styleReady.current = true;
+          showPoisEarlier(map);
+          syncCameraLayer(map);
+        });
+      } catch {
+        if (!cancelled) {
+          map.setStyle("https://tiles.openfreemap.org/styles/liberty");
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // syncCameraLayer closes over latest refs
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mapStyle]);
+
+  function syncCameraLayer(map: MapLibreMap) {
+    const visible = showCamerasRef.current
+      ? camerasRef.current.slice(0, MAX_VISIBLE_CAMERAS)
+      : [];
+    onVisibleCountRef.current?.(
+      showCamerasRef.current ? camerasRef.current.length : 0
+    );
+    const data = camerasToGeoJson(visible);
+    const existing = map.getSource("tp-cameras") as GeoJSONSource | undefined;
+    if (existing) {
+      existing.setData(data);
+      return;
+    }
+    if (!map.isStyleLoaded()) return;
+    map.addSource("tp-cameras", {
+      type: "geojson",
+      data,
+      cluster: true,
+      clusterRadius: 46,
+      clusterMaxZoom: 13,
+    });
+    map.addLayer({
+      id: "tp-camera-clusters",
+      type: "circle",
+      source: "tp-cameras",
+      filter: ["has", "point_count"],
+      paint: {
+        "circle-color": "#1e293b",
+        "circle-stroke-color": "#ffffff",
+        "circle-stroke-width": 2,
+        "circle-radius": [
+          "step",
+          ["get", "point_count"],
+          16,
+          12,
+          20,
+          30,
+          24,
+        ],
+      },
+    });
+    map.addLayer({
+      id: "tp-camera-cluster-count",
+      type: "symbol",
+      source: "tp-cameras",
+      filter: ["has", "point_count"],
+      layout: {
+        "text-field": ["get", "point_count_abbreviated"],
+        "text-size": 11,
+        "text-font": ["Noto Sans Regular"],
+      },
+      paint: { "text-color": "#f8fafc" },
+    });
+    map.addLayer({
+      id: "tp-camera-point",
+      type: "circle",
+      source: "tp-cameras",
+      filter: ["!", ["has", "point_count"]],
+      paint: {
+        "circle-color": "#334155",
+        "circle-radius": 8,
+        "circle-stroke-width": 2,
+        "circle-stroke-color": "#ffffff",
+      },
+    });
+  }
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    const apply = () => {
+      syncCameraLayer(map);
+      if (showCameras) {
+        onViewportRef.current?.(cameraViewportFromMap(map));
+      }
+    };
+    if (map.isStyleLoaded()) apply();
+    else map.once("style.load", apply);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cameras, showCameras]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !flyTo) return;
+    map.easeTo({
+      center: [flyTo.lng, flyTo.lat],
+      zoom: flyTo.zoom ?? Math.max(map.getZoom(), 13),
+      duration: 700,
+    });
+  }, [flyTo]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    pingMarkers.current.forEach((m) => m.remove());
+    pingMarkers.current = [];
+    for (const ping of pings) {
+      const opacity = pingOpacity(ping.createdAt) * (demo ? 0.85 : 1);
+      if (opacity <= 0) continue;
+      const el = pingMarkerEl(ping, opacity);
+      el.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        onSelectPing?.(ping);
+      });
+      const marker = new maplibregl.Marker({ element: el, anchor: "center" })
+        .setLngLat([ping.lng, ping.lat])
+        .addTo(map);
+      pingMarkers.current.push(marker);
+    }
+  }, [pings, demo, onSelectPing]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    if (!userPos || demo) {
+      userMarker.current?.remove();
+      userMarker.current = null;
+      return;
+    }
+    if (!userMarker.current) {
+      userMarker.current = new maplibregl.Marker({
+        element: userMarkerEl(),
+        anchor: "center",
+      })
+        .setLngLat([userPos.lng, userPos.lat])
+        .addTo(map);
+    } else {
+      userMarker.current.setLngLat([userPos.lng, userPos.lat]);
+    }
+    const cone = userMarker.current
+      .getElement()
+      .querySelector("[data-cone]") as HTMLElement | null;
+    if (cone) {
+      if (heading == null) {
+        cone.style.opacity = "0";
+      } else {
+        cone.style.opacity = "1";
+        const mapBearing = map.getBearing();
+        cone.style.transform = `translate(-50%, -100%) rotate(${heading - mapBearing}deg)`;
+      }
+    }
+  }, [userPos, demo, heading]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    if (!selectedPlace) {
+      placeMarker.current?.remove();
+      placeMarker.current = null;
+      return;
+    }
+    if (!placeMarker.current) {
+      placeMarker.current = new maplibregl.Marker({
+        element: placeMarkerEl(),
+        anchor: "bottom",
+      })
+        .setLngLat([selectedPlace.lng, selectedPlace.lat])
+        .addTo(map);
+    } else {
+      placeMarker.current.setLngLat([selectedPlace.lng, selectedPlace.lat]);
+    }
+  }, [selectedPlace]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !followUser || !userPos || demo) return;
+    map.easeTo({
+      center: [userPos.lng, userPos.lat],
+      bearing: headingUp && heading != null ? heading : map.getBearing(),
+      duration: 450,
+    });
+  }, [followUser, headingUp, userPos, heading, demo]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    if (!headingUp) {
+      map.easeTo({ bearing: 0, duration: 400 });
+    }
+  }, [headingUp]);
 
   return (
     <div className="relative h-full w-full">
-      <MapContainer
-        center={[center.lat, center.lng]}
-        zoom={12}
-        className={`h-full w-full z-0 ${demo ? "tp-demo-map" : ""}`}
-        zoomControl={false}
-        attributionControl={true}
-      >
-        <TileLayer
-          attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-          url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-          maxZoom={19}
-        />
-        {flyTo && (
-          <Recenter lat={flyTo.lat} lng={flyTo.lng} zoom={flyTo.zoom ?? 13} />
-        )}
-
-        {userPos && !demo && (
-          <>
-            <CircleMarker
-              center={[userPos.lat, userPos.lng]}
-              radius={40}
-              pathOptions={{
-                color: "#38bdf8",
-                fillColor: "#38bdf8",
-                fillOpacity: 0.08,
-                weight: 1,
-                opacity: 0.4,
-              }}
-            />
-            <Marker position={[userPos.lat, userPos.lng]} icon={uIcon}>
-              <Popup>You are here</Popup>
-            </Marker>
-          </>
-        )}
-
-        {pings.map((p) => {
-          const opacity = pingOpacity(p.createdAt) * (demo ? 0.85 : 1);
-          if (opacity <= 0) return null;
-          return (
-            <Marker
-              key={p.id}
-              position={[p.lat, p.lng]}
-              icon={trooperIcon(p.type, opacity)}
-              opacity={opacity}
-            >
-              <Popup>
-                <div className="text-sm min-w-[140px]">
-                  <div className="font-semibold text-gray-900">
-                    {p.type === "moving" ? "Moving" : "Parked / Posted"}
-                  </div>
-                  <div className="text-gray-600 text-xs mt-0.5">
-                    {ageLabel(p.createdAt)}
-                    {p.anonymous ? " · anon" : ""}
-                    {demo ? " · demo" : ""}
-                  </div>
-                  {p.note && (
-                    <p className="mt-1 text-gray-800 text-xs italic">
-                      &ldquo;{p.note}&rdquo;
-                    </p>
-                  )}
-                  {!demo && (
-                    <button
-                      type="button"
-                      className="mt-2 text-xs text-red-600 underline"
-                      onClick={() => onFlag(p.id)}
-                    >
-                      Flag as inaccurate
-                    </button>
-                  )}
-                </div>
-              </Popup>
-            </Marker>
-          );
-        })}
-
-        {showCameras && (
-          <VisibleCameraLayer
-            cameras={cameras}
-            icon={cIcon}
-            onViewportChange={onCameraViewport}
-          />
-        )}
-      </MapContainer>
+      <div ref={containerRef} className={`h-full w-full ${demo ? "tp-demo-map" : ""}`} />
       {demo && (
         <div
-          className="pointer-events-none absolute inset-0 z-[400] tp-demo-blur"
+          className="pointer-events-none absolute inset-0 z-[2] tp-demo-blur"
           aria-hidden
         />
       )}

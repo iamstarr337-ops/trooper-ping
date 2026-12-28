@@ -60,7 +60,7 @@ export default function ReportSheet({
       />
       <form
         onSubmit={handleSubmit}
-        className="relative w-full max-w-md mx-3 mb-3 sm:mb-0 rounded-2xl bg-zinc-900 border border-zinc-700 shadow-2xl p-5 text-zinc-100"
+        className="tp-glass relative mx-3 mb-3 w-full max-w-md rounded-[24px] p-5 shadow-2xl sm:mb-0"
       >
         <div className="flex items-center justify-between mb-4">
           <h2 className="text-lg font-bold tracking-tight">Report a trooper</h2>
