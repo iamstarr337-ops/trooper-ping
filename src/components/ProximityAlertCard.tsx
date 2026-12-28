@@ -9,6 +9,8 @@ interface ProximityAlertCardProps {
   busy: boolean;
   onVote: (pinId: string, vote: PingVote) => void;
   onDismiss: (pinId: string) => void;
+  /** Flow layout used while the maneuver banner owns the top of the screen. */
+  inline?: boolean;
 }
 
 export default function ProximityAlertCard({
@@ -16,13 +18,14 @@ export default function ProximityAlertCard({
   busy,
   onVote,
   onDismiss,
+  inline = false,
 }: ProximityAlertCardProps) {
   const speedCheck = banner.ping.type === "speed_check";
   const confirmations = banner.ping.confirmations || 0;
 
   return (
     <div
-      className="tp-alert-card"
+      className={inline ? "tp-alert-inline" : "tp-alert-card"}
       role="alert"
       aria-live="polite"
       data-testid="proximity-alert"

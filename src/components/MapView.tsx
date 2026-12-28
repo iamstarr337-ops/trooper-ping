@@ -9,6 +9,7 @@ import maplibregl, {
 import { Ping, pingOpacity } from "@/lib/types";
 import type { Camera } from "@/lib/cameras/types";
 import type { PlaceResult } from "@/lib/places";
+import type { NavRoute } from "@/lib/navigation";
 import { distanceKm } from "@/lib/geo";
 import { metersBetween } from "@/lib/gpsSpeed";
 import {
@@ -82,6 +83,13 @@ interface MapViewProps {
   pinAnchor?: PinAnchor | null;
   onPinChange?: (lat: number, lng: number) => void;
   onLongPress?: (lat: number, lng: number) => void;
+  navRoutes?: NavRoute[];
+  navActiveId?: string | null;
+  navFitToken?: number;
+  navOverview?: boolean;
+  drivingCamera?: boolean;
+  emphasisPingIds?: string[];
+  onSelectNavRoute?: (id: string) => void;
 }
 
 function cameraViewportFromMap(map: MapLibreMap): CameraViewport {
@@ -184,6 +192,82 @@ function camerasToGeoJson(cameras: Camera[]): GeoJSON.FeatureCollection {
   };
 }
 
+function routesToGeoJson(
+  routes: NavRoute[],
+  activeId: string | null | undefined
+): GeoJSON.FeatureCollection {
+  const ordered = [...routes].sort((a, b) => {
+    const aActive = a.id === activeId ? 1 : 0;
+    const bActive = b.id === activeId ? 1 : 0;
+    return aActive - bActive;
+  });
+  return {
+    type: "FeatureCollection",
+    features: ordered.map((route) => ({
+      type: "Feature",
+      geometry: {
+        type: "LineString",
+        coordinates: route.geometry.coordinates,
+      },
+      properties: {
+        id: route.id,
+        active: route.id === activeId ? 1 : 0,
+      },
+    })),
+  };
+}
+
+function ensureNavLayers(map: MapLibreMap, data: GeoJSON.FeatureCollection) {
+  const existing = map.getSource("tp-nav-routes") as GeoJSONSource | undefined;
+  if (existing) {
+    existing.setData(data);
+    return;
+  }
+  if (!map.isStyleLoaded()) return;
+  map.addSource("tp-nav-routes", { type: "geojson", data });
+  const before = map.getLayer("tp-camera-clusters")
+    ? "tp-camera-clusters"
+    : undefined;
+  map.addLayer(
+    {
+      id: "tp-route-casing",
+      type: "line",
+      source: "tp-nav-routes",
+      layout: { "line-cap": "round", "line-join": "round" },
+      paint: {
+        "line-color": [
+          "case",
+          ["==", ["get", "active"], 1],
+          "#041018",
+          "#0f172a",
+        ],
+        "line-width": ["case", ["==", ["get", "active"], 1], 12, 8],
+        "line-opacity": 0.92,
+      },
+    },
+    before
+  );
+  map.addLayer(
+    {
+      id: "tp-route-line",
+      type: "line",
+      source: "tp-nav-routes",
+      layout: { "line-cap": "round", "line-join": "round" },
+      paint: {
+        "line-color": [
+          "case",
+          ["==", ["get", "active"], 1],
+          "#38bdf8",
+          "#94a3b8",
+        ],
+        "line-width": ["case", ["==", ["get", "active"], 1], 6.5, 4],
+        "line-opacity": ["case", ["==", ["get", "active"], 1], 1, 0.85],
+      },
+    },
+    before
+  );
+}
+
 export default function MapView({
   center,
   userPos,
@@ -206,6 +290,13 @@ export default function MapView({
   pinAnchor = null,
   onPinChange,
   onLongPress,
+  navRoutes = [],
+  navActiveId = null,
+  navFitToken = 0,
+  navOverview = false,
+  drivingCamera = false,
+  emphasisPingIds = [],
+  onSelectNavRoute,
 }: MapViewProps) {
   const [pinLifted, setPinLifted] = useState(false);
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -221,7 +312,12 @@ export default function MapView({
   const onUserPanRef = useRef(onUserPan);
   const onPinChangeRef = useRef(onPinChange);
   const onLongPressRef = useRef(onLongPress);
+  const onSelectNavRouteRef = useRef(onSelectNavRoute);
   const pinDropRef = useRef(pinDrop);
+  const navRoutesRef = useRef(navRoutes);
+  const navActiveIdRef = useRef(navActiveId);
+  const drivingCameraRef = useRef(drivingCamera);
+  const wasDriving = useRef(false);
   const swallowClickRef = useRef(false);
   const styleReady = useRef(false);
   const followUserRef = useRef(followUser);
@@ -386,7 +482,11 @@ export default function MapView({
   onUserPanRef.current = onUserPan;
   onPinChangeRef.current = onPinChange;
   onLongPressRef.current = onLongPress;
+  onSelectNavRouteRef.current = onSelectNavRoute;
   pinDropRef.current = pinDrop;
+  navRoutesRef.current = navRoutes;
+  navActiveIdRef.current = navActiveId;
+  drivingCameraRef.current = drivingCamera;
 
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
@@ -470,6 +570,17 @@ export default function MapView({
       if (!id) return;
       const cam = camerasRef.current.find((c) => c.id === id);
       if (cam) onSelectCameraRef.current?.(cam);
+    });
+
+    map.on("click", (event) => {
+      if (swallowClickRef.current || pinDropRef.current) return;
+      if (!map.getLayer("tp-route-line") || !onSelectNavRouteRef.current) return;
+      const hits = map.queryRenderedFeatures(event.point, {
+        layers: ["tp-route-line"],
+      });
+      const id = hits[0]?.properties?.id;
+      if (id == null) return;
+      onSelectNavRouteRef.current(String(id));
     });
 
     map.on("click", (event) => {
@@ -611,6 +722,10 @@ export default function MapView({
           styleReady.current = true;
           showPoisEarlier(map);
           syncCameraLayer(map);
+          ensureNavLayers(
+            map,
+            routesToGeoJson(navRoutesRef.current, navActiveIdRef.current)
+          );
         });
       } catch {
         if (!cancelled) {
@@ -708,6 +823,45 @@ export default function MapView({
 
   useEffect(() => {
     const map = mapRef.current;
+    if (!map) return;
+    const apply = () => {
+      ensureNavLayers(map, routesToGeoJson(navRoutes, navActiveId));
+    };
+    if (map.isStyleLoaded()) apply();
+    else map.once("style.load", apply);
+    return () => {
+      map.off("style.load", apply);
+    };
+  }, [navRoutes, navActiveId]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || navFitToken <= 0 || drivingCamera) return;
+    const route =
+      navRoutes.find((item) => item.id === navActiveId) ?? navRoutes[0];
+    const coords = route?.geometry.coordinates;
+    if (!coords || coords.length < 2) return;
+    const bounds = new maplibregl.LngLatBounds(coords[0], coords[0]);
+    for (const coord of coords) bounds.extend(coord);
+    const fit = () => {
+      map.fitBounds(bounds, {
+        padding: {
+          top: 150,
+          bottom: navOverview ? 210 : 250,
+          left: 36,
+          right: 56,
+        },
+        duration: 700,
+        maxZoom: navOverview ? 15.5 : 16,
+        pitch: 0,
+      });
+    };
+    if (map.isStyleLoaded()) fit();
+    else map.once("load", fit);
+  }, [navFitToken, navRoutes, navActiveId, drivingCamera, navOverview]);
+
+  useEffect(() => {
+    const map = mapRef.current;
     if (!map || !flyTo) return;
     const pos = userPosRef.current;
     if (
@@ -733,6 +887,7 @@ export default function MapView({
       const opacity = pingOpacity(ping.freshAt || ping.createdAt);
       if (opacity <= 0) continue;
       const el = pingMarkerEl(ping, opacity);
+      if (emphasisPingIds.includes(ping.id)) el.classList.add("is-on-route");
       el.addEventListener("click", (ev) => {
         ev.stopPropagation();
         ev.preventDefault();
@@ -745,7 +900,7 @@ export default function MapView({
         .addTo(map);
       pingMarkers.current.push(marker);
     }
-  }, [pings, onSelectPing]);
+  }, [pings, onSelectPing, emphasisPingIds]);
 
   useEffect(() => {
     motionRef.current.desired = userPos;
@@ -775,8 +930,17 @@ export default function MapView({
 
   useEffect(() => {
     const map = mapRef.current;
+    const driving = drivingCamera && !pinDrop;
     if (!map || !followUser || !userPos || pinDrop) {
       if (!followUser || pinDrop) followCmd.current = null;
+      if (map && !driving && wasDriving.current) {
+        wasDriving.current = false;
+        map.easeTo({
+          pitch: 0,
+          padding: { top: 0, bottom: 0, left: 0, right: 0 },
+          duration: 420,
+        });
+      }
       return;
     }
     const nextBearing =
@@ -789,11 +953,14 @@ export default function MapView({
       ? Math.abs(headingDelta(prev.bearing, nextBearing))
       : 180;
     const forceRecenter = recenterToken !== seenRecenter.current;
-    const justEngaged = !prev || forceRecenter;
+    const enteredDrive = driving && !wasDriving.current;
+    const justEngaged = !prev || forceRecenter || enteredDrive;
+    const desiredPitch = driving ? 54 : 0;
     if (
       !justEngaged &&
       distM < GPS_CAMERA_JITTER_M &&
-      bearingDelta < GPS_HEADING_JITTER_DEG
+      bearingDelta < GPS_HEADING_JITTER_DEG &&
+      Math.abs(map.getPitch() - desiredPitch) < 2
     ) {
       return;
     }
@@ -803,7 +970,9 @@ export default function MapView({
       travelM > 30_000 ? 0 : travelM > GPS_TELEPORT_M ? 640 : GPS_CAMERA_EASE_MS;
     let zoom: number | undefined;
     const fly = flyToRef.current;
-    if (
+    if (driving && justEngaged) {
+      zoom = 17.15;
+    } else if (
       justEngaged &&
       fly?.zoom != null &&
       distanceKm(userPos.lat, userPos.lng, fly.lat, fly.lng) < 0.08
@@ -811,6 +980,7 @@ export default function MapView({
       zoom = fly.zoom;
     }
     seenRecenter.current = recenterToken;
+    wasDriving.current = driving;
     followCmd.current = {
       lat: userPos.lat,
       lng: userPos.lng,
@@ -819,19 +989,31 @@ export default function MapView({
     map.easeTo({
       center: [userPos.lng, userPos.lat],
       bearing: nextBearing,
+      pitch: desiredPitch,
+      padding: driving
+        ? { top: 168, bottom: 36, left: 0, right: 0 }
+        : { top: 0, bottom: 0, left: 0, right: 0 },
       ...(zoom != null ? { zoom } : {}),
       duration,
       easing: easeOutCubic,
     });
-  }, [followUser, headingUp, userPos, heading, pinDrop, recenterToken]);
+  }, [
+    followUser,
+    headingUp,
+    userPos,
+    heading,
+    pinDrop,
+    recenterToken,
+    drivingCamera,
+  ]);
 
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
-    if (!headingUp && !pinDrop && !followUser) {
+    if (!headingUp && !pinDrop && !followUser && !drivingCamera) {
       map.easeTo({ bearing: 0, duration: 400 });
     }
-  }, [headingUp, pinDrop, followUser]);
+  }, [headingUp, pinDrop, followUser, drivingCamera]);
 
   useEffect(() => {
     const map = mapRef.current;

@@ -1,0 +1,297 @@
+/** Normalized driving routes. Shared by the OSRM proxy and the map UI. */
+
+export const NAV_USER_AGENT =
+  "TrooperPing/1.0 (driving navigation; +https://trooperping.com; support@trooperping.com)";
+
+export const OSRM_ROUTE_BASE = "https://router.project-osrm.org/route/v1/driving";
+
+export interface NavStep {
+  instruction: string;
+  maneuverType: string;
+  maneuverModifier: string | null;
+  streetName: string;
+  distanceMeters: number;
+  durationSeconds: number;
+  /** GeoJSON order: [lng, lat] */
+  location: [number, number];
+}
+
+export interface NavRoute {
+  id: string;
+  summary: string;
+  distanceMeters: number;
+  durationSeconds: number;
+  geometry: {
+    type: "LineString";
+    coordinates: [number, number][];
+  };
+  steps: NavStep[];
+}
+
+interface OsrmManeuver {
+  type?: string;
+  modifier?: string;
+  location?: number[];
+  exit?: number;
+  bearing_after?: number;
+}
+
+interface OsrmStep {
+  distance?: number;
+  duration?: number;
+  name?: string;
+  ref?: string;
+  maneuver?: OsrmManeuver;
+}
+
+interface OsrmLeg {
+  summary?: string;
+  steps?: OsrmStep[];
+}
+
+interface OsrmRoute {
+  distance?: number;
+  duration?: number;
+  geometry?: {
+    type?: string;
+    coordinates?: number[][];
+  };
+  legs?: OsrmLeg[];
+}
+
+export interface OsrmRouteResponse {
+  code?: string;
+  routes?: OsrmRoute[];
+}
+
+function finiteNonNeg(value: unknown): number {
+  const n = typeof value === "number" ? value : Number(value);
+  if (!Number.isFinite(n) || n < 0) return 0;
+  return n;
+}
+
+function clip(value: string, max: number): string {
+  const trimmed = value.trim();
+  if (trimmed.length <= max) return trimmed;
+  return trimmed.slice(0, max - 1).trimEnd() + "…";
+}
+
+function streetLabel(step: OsrmStep): string {
+  const name = (step.name || "").trim();
+  const ref = (step.ref || "").trim();
+  if (name && ref && !name.includes(ref)) return `${ref} ${name}`;
+  return name || ref;
+}
+
+function modifierPhrase(modifier: string | undefined): string {
+  switch (modifier) {
+    case "uturn":
+      return "U-turn";
+    case "sharp right":
+      return "sharp right";
+    case "right":
+      return "right";
+    case "slight right":
+      return "slight right";
+    case "straight":
+      return "straight";
+    case "slight left":
+      return "slight left";
+    case "left":
+      return "left";
+    case "sharp left":
+      return "sharp left";
+    default:
+      return "";
+  }
+}
+
+function cardinal(bearing: number): string {
+  const dirs = [
+    "north",
+    "northeast",
+    "east",
+    "southeast",
+    "south",
+    "southwest",
+    "west",
+    "northwest",
+  ];
+  const idx = Math.round((((bearing % 360) + 360) % 360) / 45) % 8;
+  return dirs[idx];
+}
+
+function onto(street: string): string {
+  return street ? ` onto ${street}` : "";
+}
+
+export function instructionForStep(step: {
+  maneuverType: string;
+  maneuverModifier: string | null;
+  streetName: string;
+  exit?: number;
+  bearingAfter?: number;
+}): string {
+  const type = step.maneuverType;
+  const mod = step.maneuverModifier || "";
+  const street = step.streetName;
+  const phrase = modifierPhrase(mod);
+
+  switch (type) {
+    case "depart": {
+      if (typeof step.bearingAfter === "number" && Number.isFinite(step.bearingAfter)) {
+        return street
+          ? `Head ${cardinal(step.bearingAfter)} on ${street}`
+          : `Head ${cardinal(step.bearingAfter)}`;
+      }
+      return street ? `Start on ${street}` : "Start driving";
+    }
+    case "arrive":
+      return street ? `Arrive at ${street}` : "Arrive at your destination";
+    case "turn":
+      if (mod === "uturn") return `Make a U-turn${onto(street)}`;
+      return `Turn ${phrase || "ahead"}${onto(street)}`;
+    case "new name":
+    case "continue":
+    case "notification":
+      if (mod && mod !== "straight") return `Continue ${phrase}${onto(street)}`;
+      return street ? `Continue on ${street}` : "Continue straight";
+    case "merge":
+      return `Merge${phrase ? ` ${phrase}` : ""}${onto(street)}`;
+    case "on ramp":
+      return `Take the ramp${phrase ? ` ${phrase}` : ""}${onto(street)}`;
+    case "off ramp":
+      return `Take the exit${phrase ? ` ${phrase}` : ""}${onto(street)}`;
+    case "fork":
+      return `Keep ${phrase || "ahead"}${onto(street)}`;
+    case "end of road":
+      if (mod === "uturn") return `At the end of the road, make a U-turn${onto(street)}`;
+      return `At the end of the road, turn ${phrase || "ahead"}${onto(street)}`;
+    case "roundabout":
+    case "rotary": {
+      const exit =
+        typeof step.exit === "number" && step.exit > 0
+          ? ` and take exit ${step.exit}`
+          : "";
+      return `Enter the roundabout${exit}${onto(street)}`;
+    }
+    case "exit roundabout":
+    case "exit rotary":
+      return `Exit the roundabout${onto(street)}`;
+    case "roundabout turn":
+      if (mod === "uturn") return `At the roundabout, make a U-turn${onto(street)}`;
+      return `At the roundabout, turn ${phrase || "ahead"}${onto(street)}`;
+    case "use lane":
+      return street ? `Use the lane for ${street}` : "Use the correct lane";
+    default:
+      if (mod === "uturn") return `Make a U-turn${onto(street)}`;
+      if (phrase && mod !== "straight") return `Continue ${phrase}${onto(street)}`;
+      return street ? `Continue on ${street}` : "Continue straight";
+  }
+}
+
+function readLocation(raw: number[] | undefined): [number, number] | null {
+  if (!raw || raw.length < 2) return null;
+  const lng = Number(raw[0]);
+  const lat = Number(raw[1]);
+  if (!Number.isFinite(lng) || !Number.isFinite(lat)) return null;
+  if (lat < -90 || lat > 90 || lng < -180 || lng > 180) return null;
+  return [lng, lat];
+}
+
+function normalizeSteps(legs: OsrmLeg[] | undefined): NavStep[] {
+  const steps: NavStep[] = [];
+  for (const leg of legs || []) {
+    for (const step of leg.steps || []) {
+      const location = readLocation(step.maneuver?.location);
+      if (!location) continue;
+      const maneuverType = (step.maneuver?.type || "continue").trim() || "continue";
+      const rawMod = (step.maneuver?.modifier || "").trim();
+      const maneuverModifier = rawMod ? rawMod : null;
+      const streetName = clip(streetLabel(step), 80);
+      const instruction = clip(
+        instructionForStep({
+          maneuverType,
+          maneuverModifier,
+          streetName,
+          exit: step.maneuver?.exit,
+          bearingAfter: step.maneuver?.bearing_after,
+        }),
+        180
+      );
+      steps.push({
+        instruction,
+        maneuverType,
+        maneuverModifier,
+        streetName,
+        distanceMeters: Math.round(finiteNonNeg(step.distance)),
+        durationSeconds: Math.round(finiteNonNeg(step.duration)),
+        location,
+      });
+    }
+  }
+  return steps;
+}
+
+function readLine(raw: number[][] | undefined): [number, number][] {
+  const coordinates: [number, number][] = [];
+  for (const pair of raw || []) {
+    const point = readLocation(pair);
+    if (!point) continue;
+    const prev = coordinates[coordinates.length - 1];
+    if (prev && prev[0] === point[0] && prev[1] === point[1]) continue;
+    coordinates.push(point);
+  }
+  return coordinates;
+}
+
+function routeSummary(route: OsrmRoute, steps: NavStep[]): string {
+  const summaries = (route.legs || [])
+    .map((leg) => (leg.summary || "").trim())
+    .filter(Boolean);
+  if (summaries.length) return clip(summaries.join(" · "), 120);
+
+  let best = "";
+  let bestDistance = -1;
+  for (const step of steps) {
+    if (!step.streetName) continue;
+    if (step.distanceMeters > bestDistance) {
+      bestDistance = step.distanceMeters;
+      best = step.streetName;
+    }
+  }
+  return best || "Driving route";
+}
+
+/** Turn an OSRM payload into the public route list. Drops unusable routes. */
+export function normalizeOsrmRoutes(payload: OsrmRouteResponse): NavRoute[] {
+  const routes: NavRoute[] = [];
+  const raw = payload.routes || [];
+  for (let i = 0; i < raw.length && routes.length < 3; i++) {
+    const route = raw[i];
+    const coordinates = readLine(route.geometry?.coordinates);
+    if (coordinates.length < 2) continue;
+    const steps = normalizeSteps(route.legs);
+    if (steps.length === 0) {
+      const end = coordinates[coordinates.length - 1];
+      steps.push({
+        instruction: "Arrive at your destination",
+        maneuverType: "arrive",
+        maneuverModifier: null,
+        streetName: "",
+        distanceMeters: Math.round(finiteNonNeg(route.distance)),
+        durationSeconds: Math.round(finiteNonNeg(route.duration)),
+        location: end,
+      });
+    }
+    routes.push({
+      id: String(routes.length),
+      summary: routeSummary(route, steps),
+      distanceMeters: Math.round(finiteNonNeg(route.distance)),
+      durationSeconds: Math.round(finiteNonNeg(route.duration)),
+      geometry: { type: "LineString", coordinates },
+      steps,
+    });
+  }
+  return routes;
+}

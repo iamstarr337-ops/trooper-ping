@@ -21,6 +21,7 @@ interface FeatureCardProps {
   distanceKm?: number | null;
   onClose: () => void;
   onFlag?: (id: string) => void;
+  onDirections?: () => void;
 }
 
 export default function FeatureCard({
@@ -30,6 +31,7 @@ export default function FeatureCard({
   distanceKm,
   onClose,
   onFlag,
+  onDirections,
 }: FeatureCardProps) {
   if (!ping && !camera && !place) return null;
 
@@ -68,7 +70,12 @@ export default function FeatureCard({
               </>
             )}
             {place && (
-              <>
+              <button
+                type="button"
+                onClick={onDirections}
+                disabled={!onDirections}
+                className="min-w-0 text-left disabled:opacity-100"
+              >
                 <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-300">
                   {place.category}
                 </p>
@@ -81,7 +88,7 @@ export default function FeatureCard({
                     ? ` · ${formatDistanceMiles(place.distanceKm)}`
                     : ""}
                 </p>
-              </>
+              </button>
             )}
           </div>
           <button
@@ -107,6 +114,16 @@ export default function FeatureCard({
           </button>
         )}
         {camera && <CameraFeed camera={camera} />}
+        {place && onDirections && (
+          <button
+            type="button"
+            onClick={onDirections}
+            data-testid="place-directions"
+            className="mt-3 w-full rounded-2xl bg-sky-400 py-3 text-sm font-extrabold text-zinc-950"
+          >
+            Directions
+          </button>
+        )}
         {place && (
           <p className="mt-2 text-[11px] text-zinc-500">
             Place data © OpenStreetMap contributors

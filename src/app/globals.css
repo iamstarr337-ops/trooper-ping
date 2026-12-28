@@ -268,3 +268,64 @@ body {
   transform: translate(-50%, -50%) scale(0.62);
 }
 
+.tp-ping-marker.is-on-route .tp-ping-marker-core {
+  box-shadow:
+    0 0 0 4px rgba(251, 191, 36, 0.9),
+    0 4px 14px rgba(0, 0, 0, 0.35);
+}
+
+.tp-alert-inline {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  max-width: 36rem;
+  margin: 0 auto;
+  pointer-events: none;
+}
+
+.tp-alert-inline > * {
+  pointer-events: auto;
+}
+
+.tp-nav-top {
+  position: absolute;
+  z-index: 34;
+  top: 0;
+  left: 0;
+  right: 0;
+  padding-top: calc(var(--tp-safe-top) + 8px);
+  padding-left: var(--tp-safe-left);
+  padding-right: var(--tp-safe-right);
+  pointer-events: none;
+}
+
+.tp-nav-top > * {
+  pointer-events: auto;
+}
+
+.tp-nav-dock {
+  position: absolute;
+  z-index: 36;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 10px 12px calc(var(--tp-safe-bottom) + 10px);
+  pointer-events: none;
+}
+
+.tp-nav-dock > * {
+  pointer-events: auto;
+}
+
+.tp-nav-active .tp-speedo,
+.tp-nav-preview-open .tp-speedo {
+  bottom: calc(var(--tp-nav-chrome, 196px) + var(--tp-safe-bottom) + 8px);
+}
+
+.tp-nav-active .maplibregl-ctrl-bottom-left,
+.tp-nav-active .maplibregl-ctrl-bottom-right,
+.tp-nav-preview-open .maplibregl-ctrl-bottom-left,
+.tp-nav-preview-open .maplibregl-ctrl-bottom-right {
+  bottom: calc(var(--tp-nav-chrome, 196px) + var(--tp-safe-bottom) + 8px) !important;
+}
+
