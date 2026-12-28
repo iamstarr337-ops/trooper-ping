@@ -9,8 +9,10 @@ Coverage is loaded **per viewport / requested states**. A bare `GET /api/cameras
 - `GET /api/cameras?lat=&lng=&radiusKm=` — fetch supported states intersecting the radius
 - `GET /api/cameras?minLat=&maxLat=&minLng=&maxLng=` — fetch states intersecting the viewport
 - `GET /api/cameras/ms/:siteId` — MS snapshot/video resolution
+- `GET /api/cameras/resolve?id=` — on-demand snapshot/HLS resolution (MS bubbles, MoDOT CameraStream redirects)
 - `GET /api/cameras/:id` — detail (`ms-{N}`, `tn-{id}`, or `{state}-…`)
 - `GET /api/cameras/proxy?url=` — HTTPS proxy for allowlisted HTTP snapshot hosts (HI GoAkamai, NMRoads)
+- `GET /api/cameras/snapshot?url=` — SSRF-safe snapshot proxy for in-app live refresh (`Cache-Control: no-store`)
 - `GET /api/cameras/tx/:id` — decode TxDOT base64 JPEG (`district|icdId`)
 
 ## Adapter families

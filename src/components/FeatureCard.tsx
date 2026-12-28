@@ -58,7 +58,7 @@ export default function FeatureCard({
             {camera && (
               <>
                 <p className="text-[11px] font-bold uppercase tracking-wider text-sky-300">
-                  DOT camera
+                  DOT camera · {camera.state}
                 </p>
                 <h2 className="text-lg font-extrabold tracking-tight leading-snug">
                   {camera.name}
@@ -113,7 +113,7 @@ export default function FeatureCard({
             Flag as inaccurate
           </button>
         )}
-        {camera && <CameraFeed camera={camera} />}
+        {camera && <CameraFeed key={camera.id} camera={camera} />}
         {place && onDirections && (
           <button
             type="button"
