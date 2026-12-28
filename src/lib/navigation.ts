@@ -1,9 +1,21 @@
-/** Normalized driving routes. Shared by the OSRM proxy and the map UI. */
+/** Normalized driving routes. Shared by the routing proxy and the map UI. */
 
 export const NAV_USER_AGENT =
   "TrooperPing/1.0 (driving navigation; +https://trooperping.com; support@trooperping.com)";
 
 export const OSRM_ROUTE_BASE = "https://router.project-osrm.org/route/v1/driving";
+
+export const MAPBOX_DIRECTIONS_BASE =
+  "https://api.mapbox.com/directions/v5/mapbox/driving-traffic";
+
+export type CongestionLevel =
+  | "low"
+  | "moderate"
+  | "heavy"
+  | "severe"
+  | "unknown";
+
+export type NavProvider = "mapbox" | "osrm";
 
 export interface NavStep {
   instruction: string;
@@ -16,16 +28,33 @@ export interface NavStep {
   location: [number, number];
 }
 
+export interface CongestionSegment {
+  congestion: CongestionLevel;
+  coordinates: [number, number][];
+}
+
 export interface NavRoute {
   id: string;
   summary: string;
   distanceMeters: number;
   durationSeconds: number;
+  /** Typical (non-live) duration when the provider reports it. */
+  durationTypicalSeconds?: number;
+  /** Live delay versus typical duration, in seconds. */
+  trafficDelaySeconds?: number;
+  trafficAware?: boolean;
+  congestionSegments?: CongestionSegment[];
   geometry: {
     type: "LineString";
     coordinates: [number, number][];
   };
   steps: NavStep[];
+}
+
+export interface NavRoutePayload {
+  routes: NavRoute[];
+  provider: NavProvider;
+  trafficAware: boolean;
 }
 
 interface OsrmManeuver {
@@ -41,17 +70,21 @@ interface OsrmStep {
   duration?: number;
   name?: string;
   ref?: string;
-  maneuver?: OsrmManeuver;
+  maneuver?: OsrmManeuver & { instruction?: string };
 }
 
 interface OsrmLeg {
   summary?: string;
   steps?: OsrmStep[];
+  annotation?: {
+    congestion?: unknown[];
+  };
 }
 
 interface OsrmRoute {
   distance?: number;
   duration?: number;
+  duration_typical?: number;
   geometry?: {
     type?: string;
     coordinates?: number[][];
@@ -209,14 +242,16 @@ function normalizeSteps(legs: OsrmLeg[] | undefined): NavStep[] {
       const rawMod = (step.maneuver?.modifier || "").trim();
       const maneuverModifier = rawMod ? rawMod : null;
       const streetName = clip(streetLabel(step), 80);
+      const providerInstruction = (step.maneuver?.instruction || "").trim();
       const instruction = clip(
-        instructionForStep({
-          maneuverType,
-          maneuverModifier,
-          streetName,
-          exit: step.maneuver?.exit,
-          bearingAfter: step.maneuver?.bearing_after,
-        }),
+        providerInstruction ||
+          instructionForStep({
+            maneuverType,
+            maneuverModifier,
+            streetName,
+            exit: step.maneuver?.exit,
+            bearingAfter: step.maneuver?.bearing_after,
+          }),
         180
       );
       steps.push({
@@ -289,9 +324,129 @@ export function normalizeOsrmRoutes(payload: OsrmRouteResponse): NavRoute[] {
       summary: routeSummary(route, steps),
       distanceMeters: Math.round(finiteNonNeg(route.distance)),
       durationSeconds: Math.round(finiteNonNeg(route.duration)),
+      trafficAware: false,
       geometry: { type: "LineString", coordinates },
       steps,
     });
   }
   return routes;
+}
+
+const CONGESTION_LEVELS = new Set<CongestionLevel>([
+  "low",
+  "moderate",
+  "heavy",
+  "severe",
+  "unknown",
+]);
+
+function readCongestion(value: unknown): CongestionLevel {
+  if (typeof value !== "string") return "unknown";
+  const level = value.trim().toLowerCase() as CongestionLevel;
+  return CONGESTION_LEVELS.has(level) ? level : "unknown";
+}
+
+function flattenCongestion(route: OsrmRoute): CongestionLevel[] {
+  const levels: CongestionLevel[] = [];
+  for (const leg of route.legs || []) {
+    for (const entry of leg.annotation?.congestion || []) {
+      levels.push(readCongestion(entry));
+    }
+  }
+  return levels;
+}
+
+/**
+ * Map per-edge congestion onto consecutive geometry vertices.
+ * Mapbox returns one congestion value per coordinate pair.
+ */
+export function congestionSegmentsForRoute(
+  coordinates: [number, number][],
+  levels: CongestionLevel[]
+): CongestionSegment[] {
+  if (coordinates.length < 2 || levels.length === 0) return [];
+  const edgeCount = Math.min(levels.length, coordinates.length - 1);
+  const segments: CongestionSegment[] = [];
+  let start = 0;
+  let current = levels[0];
+  for (let i = 1; i < edgeCount; i++) {
+    if (levels[i] === current) continue;
+    segments.push({
+      congestion: current,
+      coordinates: coordinates.slice(start, i + 1),
+    });
+    start = i;
+    current = levels[i];
+  }
+  segments.push({
+    congestion: current,
+    coordinates: coordinates.slice(start, edgeCount + 1),
+  });
+  return segments.filter((segment) => segment.coordinates.length >= 2);
+}
+
+function typicalDuration(route: OsrmRoute): number | undefined {
+  const typical = finiteNonNeg(route.duration_typical);
+  if (typical > 0) return Math.round(typical);
+  return undefined;
+}
+
+/** Turn a Mapbox driving-traffic payload into the public route list. */
+export function normalizeMapboxRoutes(payload: OsrmRouteResponse): NavRoute[] {
+  const routes: NavRoute[] = [];
+  const raw = payload.routes || [];
+  for (let i = 0; i < raw.length && routes.length < 3; i++) {
+    const route = raw[i];
+    const coordinates = readLine(route.geometry?.coordinates);
+    if (coordinates.length < 2) continue;
+    const steps = normalizeSteps(route.legs);
+    if (steps.length === 0) {
+      const end = coordinates[coordinates.length - 1];
+      steps.push({
+        instruction: "Arrive at your destination",
+        maneuverType: "arrive",
+        maneuverModifier: null,
+        streetName: "",
+        distanceMeters: Math.round(finiteNonNeg(route.distance)),
+        durationSeconds: Math.round(finiteNonNeg(route.duration)),
+        location: end,
+      });
+    }
+    const durationSeconds = Math.round(finiteNonNeg(route.duration));
+    const durationTypicalSeconds = typicalDuration(route);
+    const trafficDelaySeconds =
+      durationTypicalSeconds != null
+        ? Math.max(0, durationSeconds - durationTypicalSeconds)
+        : 0;
+    const congestionSegments = congestionSegmentsForRoute(
+      coordinates,
+      flattenCongestion(route)
+    );
+    routes.push({
+      id: String(routes.length),
+      summary: routeSummary(route, steps),
+      distanceMeters: Math.round(finiteNonNeg(route.distance)),
+      durationSeconds,
+      durationTypicalSeconds,
+      trafficDelaySeconds,
+      trafficAware: true,
+      congestionSegments,
+      geometry: { type: "LineString", coordinates },
+      steps,
+    });
+  }
+  return routes;
+}
+
+export function mapboxDirectionsPath(
+  fromLng: number,
+  fromLat: number,
+  toLng: number,
+  toLat: number
+): string {
+  return (
+    `/directions/v5/mapbox/driving-traffic/${fromLng},${fromLat};${toLng},${toLat}` +
+    "?geometries=geojson&steps=true&overview=full&alternatives=true" +
+    "&annotations=congestion,duration,distance&banner_instructions=true&voice_instructions=true"
+  );
 }

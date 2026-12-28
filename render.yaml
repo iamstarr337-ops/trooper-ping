@@ -21,3 +21,7 @@ services:
         sync: false
       - key: SESSION_SECRET
         generateValue: true
+      - key: MAPBOX_ACCESS_TOKEN
+        sync: false
+      - key: MAPBOX_MONTHLY_CAP
+        value: "95000"
