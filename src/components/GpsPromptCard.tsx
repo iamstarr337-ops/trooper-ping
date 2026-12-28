@@ -6,36 +6,28 @@ interface GpsPromptCardProps {
   onDismiss: () => void;
 }
 
-/** Floating GPS card. Sits over the map and leaves the sheet and controls free. */
+/** Compact first-visit GPS chip. Auto-hides once live tracking is active. */
 export default function GpsPromptCard({
   mode,
   onEnable,
   onDismiss,
 }: GpsPromptCardProps) {
   return (
-    <div className="tp-gps-card tp-glass rounded-2xl p-3 shadow-xl">
-      <div className="flex items-start gap-2">
-        <div className="min-w-0 flex-1">
-          {mode === "enable" ? (
-            <>
-              <p className="text-sm font-extrabold leading-tight">Live GPS</p>
-              <p className="mt-1 text-[12px] leading-snug text-zinc-300">
-                Centers the map on your drive, with live speed, compass follow,
-                and nearby DOT cameras.
-              </p>
-            </>
-          ) : (
-            <>
-              <p className="text-sm font-extrabold leading-tight">
-                Location is blocked
-              </p>
-              <p className="mt-1 text-[12px] leading-snug text-zinc-300">
-                iPhone: Settings → Safari → Location → Allow. Other browsers:
-                tap the lock icon and set Location to Allow.
-              </p>
-            </>
-          )}
-        </div>
+    <div className="tp-gps-card tp-glass rounded-full px-2 py-1.5 shadow-xl">
+      <div className="flex items-center gap-2">
+        {mode === "enable" ? (
+          <button
+            type="button"
+            onClick={onEnable}
+            className="rounded-full bg-sky-400 px-3 py-1.5 text-[12px] font-extrabold text-zinc-950"
+          >
+            Enable Live GPS
+          </button>
+        ) : (
+          <p className="min-w-0 flex-1 px-2 text-[11px] font-semibold leading-snug text-zinc-100">
+            Location blocked · Settings → Safari → Location
+          </p>
+        )}
         <button
           type="button"
           onClick={onDismiss}
@@ -45,15 +37,6 @@ export default function GpsPromptCard({
           ×
         </button>
       </div>
-      {mode === "enable" && (
-        <button
-          type="button"
-          onClick={onEnable}
-          className="mt-2.5 w-full rounded-xl bg-sky-400 py-2.5 text-sm font-extrabold text-zinc-950"
-        >
-          Enable Live GPS
-        </button>
-      )}
     </div>
   );
 }

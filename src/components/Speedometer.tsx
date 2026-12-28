@@ -5,6 +5,7 @@ interface SpeedometerProps {
   active: boolean;
   /** Horizontal GPS accuracy in meters, when known */
   accuracyM?: number | null;
+  compact?: boolean;
 }
 
 /** Glanceable GPS speed readout (mph). Not a certified speedometer. */
@@ -12,6 +13,7 @@ export default function Speedometer({
   mph,
   active,
   accuracyM,
+  compact = false,
 }: SpeedometerProps) {
   const has = mph != null && Number.isFinite(mph);
   const display = !has
@@ -28,6 +30,29 @@ export default function Speedometer({
         : accuracyM <= 30
           ? "ok"
           : "weak";
+
+  if (compact) {
+    return (
+      <div
+        className="pointer-events-none text-center"
+        aria-live="polite"
+        aria-label={
+          !has ? "Speed unavailable" : `Current speed ${display} miles per hour`
+        }
+      >
+        <p
+          className={`text-[22px] font-black tabular-nums leading-none ${
+            active ? "text-amber-200" : "text-zinc-200"
+          }`}
+        >
+          {display}
+        </p>
+        <p className="text-[9px] font-bold uppercase tracking-wider text-amber-300">
+          mph
+        </p>
+      </div>
+    );
+  }
 
   return (
     <div
