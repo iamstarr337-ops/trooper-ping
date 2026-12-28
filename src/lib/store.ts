@@ -11,9 +11,6 @@ import {
 const DATA_DIR = path.join(process.cwd(), "data");
 const DATA_FILE = path.join(DATA_DIR, "pings.json");
 
-/** Austin, TX metro — demo seed when store is empty */
-const AUSTIN = { lat: 30.2672, lng: -97.7431 };
-
 function seedPings(): Ping[] {
   const now = Date.now();
   const mk = (
