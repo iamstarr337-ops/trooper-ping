@@ -7,7 +7,6 @@ import {
   PingType,
   isHardExpired,
 } from "./types";
-import { distanceKm } from "./geo";
 
 const DATA_DIR = path.join(process.cwd(), "data");
 const DATA_FILE = path.join(DATA_DIR, "pings.json");
@@ -81,11 +80,7 @@ function prune(pings: Ping[]): Ping[] {
   return pings.filter((p) => !isHardExpired(p.createdAt, now));
 }
 
-export function getNearbyPings(
-  lat: number,
-  lng: number,
-  radiusKm: number
-): Ping[] {
+function loadActivePings(): Ping[] {
   let pings = ensureStore();
   const before = pings.length;
   pings = prune(pings);
@@ -93,28 +88,15 @@ export function getNearbyPings(
 
   return pings
     .filter((p) => p.flags < MAX_FLAGS_BEFORE_HIDE)
-    .filter((p) => distanceKm(lat, lng, p.lat, p.lng) <= radiusKm)
     .sort(
       (a, b) =>
         new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
     );
 }
 
-/** Austin demo seeds only — for free / unsubscribed users */
-export function getDemoPings(): Ping[] {
-  const pings = ensureStore();
-  // Prefer pings near Austin (demo corridor); if none, regenerate seeds in memory
-  const nearAustin = pings
-    .filter((p) => p.flags < MAX_FLAGS_BEFORE_HIDE)
-    .filter((p) => distanceKm(AUSTIN.lat, AUSTIN.lng, p.lat, p.lng) <= 40)
-    .filter((p) => !isHardExpired(p.createdAt))
-    .sort(
-      (a, b) =>
-        new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-    );
-
-  if (nearAustin.length > 0) return nearAustin;
-  return seedPings();
+/** All currently visible pings (not expired, not hidden by flags). */
+export function getActivePings(): Ping[] {
+  return loadActivePings();
 }
 
 export function createPing(input: {
@@ -151,6 +133,3 @@ export function flagPing(
   return { ok: true, flags: pings[idx].flags };
 }
 
-export function getSeedCenter() {
-  return AUSTIN;
-}

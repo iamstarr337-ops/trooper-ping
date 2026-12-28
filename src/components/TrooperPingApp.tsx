@@ -47,7 +47,8 @@ export default function TrooperPingApp() {
     zoom?: number;
   } | null>(null);
   const [pings, setPings] = useState<Ping[]>([]);
-  const [demo, setDemo] = useState(true);
+  const [nearbyCount, setNearbyCount] = useState(0);
+  const [activeCount, setActiveCount] = useState(0);
   const [subscribed, setSubscribed] = useState(false);
   const [meLoaded, setMeLoaded] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
@@ -196,24 +197,25 @@ export default function TrooperPingApp() {
       const sub = isSub ?? subscribed;
       try {
         const res = await fetch(
-          `/api/pings?lat=${lat}&lng=${lng}&radiusKm=${DEFAULT_RADIUS_KM}${
-            sub ? "" : "&demo=1"
-          }`
+          `/api/pings?lat=${lat}&lng=${lng}&radiusKm=${DEFAULT_RADIUS_KM}`
         );
         if (!res.ok) throw new Error("fetch failed");
         const data = await res.json();
-        setPings(data.pings || []);
-        const isDemo = Boolean(data.demo) || !sub;
-        setDemo(isDemo);
-        if (isDemo) {
+        const nextNearby = Number(data.nearbyCount ?? data.count ?? 0) || 0;
+        const nextActive = Number(data.activeCount ?? nextNearby) || 0;
+        setNearbyCount(nextNearby);
+        setActiveCount(nextActive);
+        if (data.gated || !sub) {
+          setPings([]);
           setStatus(
-            `Demo · ${data.count ?? 0} Austin sample ping${
-              (data.count ?? 0) === 1 ? "" : "s"
-            }`
+            nextNearby > 0
+              ? `${nextNearby} active trooper${nextNearby === 1 ? "" : "s"} near you`
+              : "Unlock live trooper locations with Pro"
           );
         } else {
+          setPings(data.pings || []);
           setStatus(
-            `${data.count ?? 0} ping${(data.count ?? 0) === 1 ? "" : "s"} nearby`
+            `${nextNearby} ping${nextNearby === 1 ? "" : "s"} nearby`
           );
         }
       } catch {
@@ -234,26 +236,15 @@ export default function TrooperPingApp() {
       (pos) => {
         const p = { lat: pos.coords.latitude, lng: pos.coords.longitude };
         setUserPos(p);
-        if (subscribed) {
-          setCenter(p);
-          setFlyTo({ ...p, zoom: 13 });
-          setFollowUser(true);
-          fetchPings(p.lat, p.lng, true);
-        } else {
-          // Free users stay on Austin demo map
-          setCenter(AUSTIN);
-          setFlyTo({ ...AUSTIN, zoom: 12 });
-          fetchPings(AUSTIN.lat, AUSTIN.lng, false);
-        }
+        setCenter(p);
+        setFlyTo({ ...p, zoom: 13 });
+        setFollowUser(true);
+        fetchPings(p.lat, p.lng, subscribed);
         setLocating(false);
       },
       () => {
         setLocating(false);
-        showToast(
-          subscribed
-            ? "Location denied — showing Austin"
-            : "Showing Austin demo — subscribe for live nearby"
-        );
+        showToast("Location denied — showing Austin");
         setCenter(AUSTIN);
         setFlyTo({ ...AUSTIN, zoom: 12 });
         fetchPings(AUSTIN.lat, AUSTIN.lng);
@@ -297,15 +288,8 @@ export default function TrooperPingApp() {
 
       const isSub = await refreshMe();
       if (cancelled) return;
-      if (isSub) {
-        // locate will run below via effect dependency — kick off Austin first then locate
-        setCenter(AUSTIN);
-        await fetchPings(AUSTIN.lat, AUSTIN.lng, true);
-      } else {
-        setCenter(AUSTIN);
-        setFlyTo({ ...AUSTIN, zoom: 12 });
-        await fetchPings(AUSTIN.lat, AUSTIN.lng, false);
-      }
+      setCenter(AUSTIN);
+      await fetchPings(AUSTIN.lat, AUSTIN.lng, isSub);
     })();
     return () => {
       cancelled = true;
@@ -318,12 +302,8 @@ export default function TrooperPingApp() {
     if (!meLoaded) return;
     locate();
     const id = setInterval(() => {
-      if (subscribed) {
-        const c = userPos || center;
-        fetchPings(c.lat, c.lng, true);
-      } else {
-        fetchPings(AUSTIN.lat, AUSTIN.lng, false);
-      }
+      const c = userPos || center;
+      fetchPings(c.lat, c.lng, subscribed);
     }, 45_000);
     return () => clearInterval(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -501,6 +481,7 @@ export default function TrooperPingApp() {
             data.error ||
             "Checkout unavailable. Configure Stripe keys."
         );
+        setPaywallOpen(true);
         return;
       }
       if (data.url) {
@@ -508,8 +489,10 @@ export default function TrooperPingApp() {
         return;
       }
       setCheckoutError("No checkout URL returned");
+      setPaywallOpen(true);
     } catch {
       setCheckoutError("Network error starting checkout");
+      setPaywallOpen(true);
     } finally {
       setCheckoutBusy(false);
     }
@@ -534,10 +517,6 @@ export default function TrooperPingApp() {
     note?: string;
     anonymous: boolean;
   }) {
-    if (!subscribed) {
-      setPaywallOpen(true);
-      throw new Error("Subscribe to report live pings");
-    }
     const pos = userPos || center;
     const res = await fetch("/api/pings", {
       method: "POST",
@@ -550,10 +529,6 @@ export default function TrooperPingApp() {
         anonymous: data.anonymous,
       }),
     });
-    if (res.status === 402) {
-      setPaywallOpen(true);
-      throw new Error("Subscribe to unlock reporting");
-    }
     if (res.status === 429) {
       const j = await res.json().catch(() => ({}));
       throw new Error(
@@ -564,8 +539,13 @@ export default function TrooperPingApp() {
       const j = await res.json().catch(() => ({}));
       throw new Error(j.error || "Report failed");
     }
-    showToast("Ping sent — thanks!");
-    await fetchPings(pos.lat, pos.lng, true);
+    showToast("Trooper ping submitted — thanks for helping the road!");
+    if (!subscribed) {
+      window.setTimeout(() => {
+        showToast("Unlock live locations with Pro ($5.99/mo)");
+      }, 3400);
+    }
+    await fetchPings(pos.lat, pos.lng, subscribed);
   }
 
   async function handleFlag(id: string) {
@@ -593,10 +573,6 @@ export default function TrooperPingApp() {
   }
 
   function openReport() {
-    if (!subscribed) {
-      setPaywallOpen(true);
-      return;
-    }
     if (!userPos) {
       showToast("Enable location to report accurately");
       locate();
@@ -671,16 +647,15 @@ export default function TrooperPingApp() {
       <div className="absolute inset-0">
         <MapView
           center={center}
-          userPos={subscribed ? userPos : null}
-          pings={pings}
+          userPos={userPos}
+          pings={subscribed ? pings : []}
           flyTo={flyTo}
-          demo={demo || !subscribed}
           cameras={cameras}
           showCameras={showCameras}
           onCameraViewport={onCameraViewport}
           mapStyle={mapStyle}
           heading={heading}
-          followUser={followUser && subscribed}
+          followUser={followUser}
           headingUp={headingUp}
           selectedPlace={selectedPlace}
           onSelectPing={flyToPing}
@@ -720,7 +695,7 @@ export default function TrooperPingApp() {
                     : "bg-white/10 text-zinc-300"
                 }`}
               >
-                {subscribed ? "Pro" : "Live"}
+                {subscribed ? "Pro" : "Lite"}
               </span>
               <button
                 type="button"
@@ -754,7 +729,7 @@ export default function TrooperPingApp() {
                   }}
                   className="block w-full rounded-xl px-3 py-2 text-left text-sm font-semibold"
                 >
-                  Subscribe — $5.99/mo
+                  Unlock Pro — $5.99/mo
                 </button>
               )}
               <a href="/privacy" className="block rounded-xl px-3 py-2 text-sm">
@@ -769,23 +744,27 @@ export default function TrooperPingApp() {
 
         {!subscribed && meLoaded && (
           <div className="px-3 pointer-events-none">
-            <button
-              type="button"
-              onClick={() => setPaywallOpen(true)}
-              className="pointer-events-auto mx-auto flex w-full max-w-md items-center justify-between gap-2 rounded-2xl border border-sky-400/30 bg-sky-600/80 px-3.5 py-2 text-left shadow-lg backdrop-blur-md"
-            >
-              <div className="min-w-0">
-                <p className="text-xs font-bold text-white">
-                  Demo map · Austin only
-                </p>
-                <p className="truncate text-[10px] text-sky-100/90">
-                  Subscribe for live nationwide feed &amp; reporting
-                </p>
-              </div>
-              <span className="shrink-0 rounded-lg bg-white px-2.5 py-1.5 text-xs font-extrabold text-sky-700">
-                $5.99/mo
-              </span>
-            </button>
+            <div className="tp-glass pointer-events-auto mx-auto flex w-full max-w-md items-center justify-between gap-2 rounded-full px-3.5 py-2 shadow-lg">
+              <p className="min-w-0 truncate text-[11px] font-semibold text-zinc-100">
+                {nearbyCount > 0
+                  ? `${nearbyCount} active trooper${
+                      nearbyCount === 1 ? "" : "s"
+                    } near you — Unlock live locations with Pro`
+                  : activeCount > 0
+                    ? `${activeCount} active trooper${
+                        activeCount === 1 ? "" : "s"
+                      } — Unlock live locations with Pro`
+                    : "Unlock live trooper locations with Pro ($5.99/mo)"}
+              </p>
+              <button
+                type="button"
+                onClick={() => void startCheckout()}
+                disabled={checkoutBusy}
+                className="shrink-0 rounded-full bg-sky-400 px-2.5 py-1.5 text-[11px] font-extrabold text-zinc-950 disabled:opacity-60"
+              >
+                {checkoutBusy ? "…" : "Unlock Pro ($5.99/mo)"}
+              </button>
+            </div>
           </div>
         )}
 
@@ -913,11 +892,12 @@ export default function TrooperPingApp() {
         onSnap={setSheetSnap}
         status={status}
         pingCount={pings.length}
+        nearbyCount={nearbyCount > 0 ? nearbyCount : activeCount}
         cameraCount={cameras.length}
         showCameras={showCameras}
         camerasLoading={camerasLoading}
         subscribed={subscribed}
-        pings={pings}
+        pings={subscribed ? pings : []}
         cameras={cameras}
         origin={origin}
         searchQuery={searchQuery}
@@ -954,7 +934,6 @@ export default function TrooperPingApp() {
         ping={selectedPing}
         camera={selectedCamera}
         place={selectedPlace}
-        demo={demo || !subscribed}
         distanceKm={selectedDistance}
         onClose={() => {
           setSelectedPing(null);

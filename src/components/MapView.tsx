@@ -33,7 +33,6 @@ interface MapViewProps {
   userPos: { lat: number; lng: number } | null;
   pings: Ping[];
   flyTo?: { lat: number; lng: number; zoom?: number } | null;
-  demo?: boolean;
   cameras?: Camera[];
   showCameras?: boolean;
   onCameraViewport?: (viewport: CameraViewport) => void;
@@ -125,7 +124,6 @@ export default function MapView({
   userPos,
   pings,
   flyTo,
-  demo = false,
   cameras = [],
   showCameras = false,
   onCameraViewport,
@@ -367,7 +365,7 @@ export default function MapView({
     pingMarkers.current.forEach((m) => m.remove());
     pingMarkers.current = [];
     for (const ping of pings) {
-      const opacity = pingOpacity(ping.createdAt) * (demo ? 0.85 : 1);
+      const opacity = pingOpacity(ping.createdAt);
       if (opacity <= 0) continue;
       const el = pingMarkerEl(ping, opacity);
       el.addEventListener("click", (ev) => {
@@ -379,12 +377,12 @@ export default function MapView({
         .addTo(map);
       pingMarkers.current.push(marker);
     }
-  }, [pings, demo, onSelectPing]);
+  }, [pings, onSelectPing]);
 
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
-    if (!userPos || demo) {
+    if (!userPos) {
       userMarker.current?.remove();
       userMarker.current = null;
       return;
@@ -411,7 +409,7 @@ export default function MapView({
         cone.style.transform = `translate(-50%, -100%) rotate(${heading - mapBearing}deg)`;
       }
     }
-  }, [userPos, demo, heading]);
+  }, [userPos, heading]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -435,13 +433,13 @@ export default function MapView({
 
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !followUser || !userPos || demo) return;
+    if (!map || !followUser || !userPos) return;
     map.easeTo({
       center: [userPos.lng, userPos.lat],
       bearing: headingUp && heading != null ? heading : map.getBearing(),
       duration: 450,
     });
-  }, [followUser, headingUp, userPos, heading, demo]);
+  }, [followUser, headingUp, userPos, heading]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -453,13 +451,7 @@ export default function MapView({
 
   return (
     <div className="relative h-full w-full">
-      <div ref={containerRef} className={`h-full w-full ${demo ? "tp-demo-map" : ""}`} />
-      {demo && (
-        <div
-          className="pointer-events-none absolute inset-0 z-[2] tp-demo-blur"
-          aria-hidden
-        />
-      )}
+      <div ref={containerRef} className="h-full w-full" />
     </div>
   );
 }

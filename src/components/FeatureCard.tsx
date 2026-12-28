@@ -18,7 +18,6 @@ interface FeatureCardProps {
   ping?: Ping | null;
   camera?: Camera | null;
   place?: PlaceResult | null;
-  demo?: boolean;
   distanceKm?: number | null;
   onClose: () => void;
   onFlag?: (id: string) => void;
@@ -28,7 +27,6 @@ export default function FeatureCard({
   ping,
   camera,
   place,
-  demo = false,
   distanceKm,
   onClose,
   onFlag,
@@ -51,7 +49,6 @@ export default function FeatureCard({
                 <p className="text-xs text-zinc-400">
                   {ageLabel(ping.createdAt)}
                   {ping.anonymous ? " · anon" : ""}
-                  {demo ? " · demo" : ""}
                   {distanceKm != null ? ` · ${formatDistanceMiles(distanceKm)}` : ""}
                 </p>
               </>
@@ -100,7 +97,7 @@ export default function FeatureCard({
         {ping?.note && (
           <p className="mt-1 text-sm italic text-zinc-200">&ldquo;{ping.note}&rdquo;</p>
         )}
-        {ping && !demo && onFlag && (
+        {ping && onFlag && (
           <button
             type="button"
             onClick={() => onFlag(ping.id)}

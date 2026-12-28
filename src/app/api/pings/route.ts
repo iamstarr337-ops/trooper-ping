@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createPing, getNearbyPings, getDemoPings } from "@/lib/store";
-import { isValidLatLng } from "@/lib/geo";
+import { createPing, getActivePings } from "@/lib/store";
+import { distanceKm, isValidLatLng } from "@/lib/geo";
 import { rateLimit } from "@/lib/rateLimit";
-import { getSessionFromCookies, requireSubscribed } from "@/lib/session";
+import { getSessionFromCookies } from "@/lib/session";
 import {
   DEFAULT_RADIUS_KM,
   MAX_NOTE_LENGTH,
@@ -22,7 +22,6 @@ export async function GET(req: NextRequest) {
   const radiusKm = parseFloat(
     searchParams.get("radiusKm") || String(DEFAULT_RADIUS_KM)
   );
-  const wantDemo = searchParams.get("demo") === "1";
 
   if (!isValidLatLng(lat, lng)) {
     return NextResponse.json(
@@ -46,30 +45,41 @@ export async function GET(req: NextRequest) {
   }
 
   const { subscribed } = getSessionFromCookies();
+  const active = getActivePings();
+  const nearby = active.filter(
+    (p) => distanceKm(lat, lng, p.lat, p.lng) <= radiusKm
+  );
+  const activeCount = active.length;
+  const nearbyCount = nearby.length;
+  const noStore = { headers: { "Cache-Control": "private, no-store" } };
 
-  if (!subscribed || wantDemo) {
-    const pings = getDemoPings();
-    return NextResponse.json({
-      pings,
-      count: pings.length,
-      demo: true,
-      subscribed: false,
-    });
+  if (!subscribed) {
+    return NextResponse.json(
+      {
+        gated: true,
+        pings: [],
+        activeCount,
+        nearbyCount,
+        subscribed: false,
+      },
+      noStore
+    );
   }
 
-  const pings = getNearbyPings(lat, lng, radiusKm);
-  return NextResponse.json({
-    pings,
-    count: pings.length,
-    demo: false,
-    subscribed: true,
-  });
+  return NextResponse.json(
+    {
+      gated: false,
+      pings: nearby,
+      activeCount,
+      nearbyCount,
+      count: nearby.length,
+      subscribed: true,
+    },
+    noStore
+  );
 }
 
 export async function POST(req: NextRequest) {
-  const gate = requireSubscribed();
-  if (!gate.ok) return gate.response;
-
   const rl = rateLimit(`post:${clientKey(req)}`, 5, 15 * 60_000);
   if (!rl.ok) {
     return NextResponse.json(
@@ -104,5 +114,23 @@ export async function POST(req: NextRequest) {
   }
 
   const ping = createPing({ lat, lng, type, note: note || undefined, anonymous });
+  const { subscribed } = getSessionFromCookies();
+
+  // Lite reporters get a confirmation without echoing coordinates back.
+  if (!subscribed) {
+    return NextResponse.json(
+      {
+        ok: true,
+        ping: {
+          id: ping.id,
+          type: ping.type,
+          createdAt: ping.createdAt,
+          anonymous: ping.anonymous,
+        },
+      },
+      { status: 201 }
+    );
+  }
+
   return NextResponse.json({ ping }, { status: 201 });
 }

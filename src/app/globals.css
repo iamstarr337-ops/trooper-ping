@@ -153,18 +153,3 @@ body {
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
 }
 
-/* Light demo tint — map stays readable (no blur) */
-.tp-demo-blur {
-  background: linear-gradient(
-    180deg,
-    rgba(9, 9, 11, 0.08) 0%,
-    rgba(9, 9, 11, 0.02) 50%,
-    rgba(9, 9, 11, 0.2) 100%
-  );
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
-}
-
-.tp-demo-map {
-  filter: none;
-}
