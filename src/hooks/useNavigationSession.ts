@@ -44,7 +44,7 @@ function writeNavVoice(enabled: boolean): void {
   }
 }
 
-async function fetchRoutes(
+export async function fetchNavRoutes(
   from: { lat: number; lng: number },
   to: { lat: number; lng: number }
 ): Promise<{
@@ -186,7 +186,7 @@ export function useNavigationSession({
         setError(null);
       }
       try {
-        const next = await fetchRoutes(from, dest);
+        const next = await fetchNavRoutes(from, dest);
         if (seq !== loadSeq.current) return;
         setRoutes(next.routes);
         setProvider(next.provider);
@@ -266,6 +266,51 @@ export function useNavigationSession({
     lastRerouteAt.current = 0;
     setNowMs(Date.now());
   }, [selectedRoute, setPhase]);
+
+  const startTo = useCallback(
+    async (dest: NavDestination) => {
+      const gps = userPosRef.current;
+      if (!gps) return false;
+      setDestination(dest);
+      setOverviewState(false);
+      setStepsOpen(false);
+      setRerouting(false);
+      arrivedSpoken.current = false;
+      setOriginApproximate(false);
+      setLoading(true);
+      setError(null);
+      const seq = ++loadSeq.current;
+      try {
+        const next = await fetchNavRoutes(gps, dest);
+        if (seq !== loadSeq.current) return false;
+        setRoutes(next.routes);
+        setProvider(next.provider);
+        setTrafficAware(next.trafficAware);
+        setSelectedId(next.routes[0]?.id ?? null);
+        spoken.current = new Set();
+        offCount.current = 0;
+        lastRerouteAt.current = 0;
+        unlockAlertAudio();
+        setNowMs(Date.now());
+        setPhase("navigating");
+        return true;
+      } catch (err) {
+        if (seq !== loadSeq.current) return false;
+        const message =
+          err instanceof Error
+            ? err.message
+            : "Driving directions are temporarily unavailable.";
+        setRoutes([]);
+        setSelectedId(null);
+        setError(message);
+        setPhase("preview");
+        return false;
+      } finally {
+        if (seq === loadSeq.current) setLoading(false);
+      }
+    },
+    [setPhase]
+  );
 
   const selectRoute = useCallback(
     (id: string) => {
@@ -426,6 +471,7 @@ export function useNavigationSession({
     previewTo,
     close,
     start,
+    startTo,
     selectRoute,
     toggleVoice,
     setOverview,

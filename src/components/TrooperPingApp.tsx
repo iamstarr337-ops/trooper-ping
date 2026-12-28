@@ -18,6 +18,7 @@ import ProximityAlertCard from "./ProximityAlertCard";
 import { useProximityAlerts } from "@/hooks/useProximityAlerts";
 import {
   useNavigationSession,
+  fetchNavRoutes,
   type NavPhase,
 } from "@/hooks/useNavigationSession";
 import RoutePreviewCard from "./RoutePreviewCard";
@@ -37,6 +38,7 @@ import type { PingType, PingVote } from "@/lib/types";
 import type { PinAnchor } from "./MapView";
 import PaywallModal from "./PaywallModal";
 import FeatureCard from "./FeatureCard";
+import PlaceCard, { type PlaceDriveInfo } from "./PlaceCard";
 import MapSearchDock from "./MapSearchDock";
 import LayersSheet, { type CameraStateFilter } from "./LayersSheet";
 import type { Camera } from "@/lib/cameras/types";
@@ -131,6 +133,10 @@ export default function TrooperPingApp() {
   const [voteBusy, setVoteBusy] = useState(false);
   const [selectedCamera, setSelectedCamera] = useState<Camera | null>(null);
   const [selectedPlace, setSelectedPlace] = useState<PlaceResult | null>(null);
+  const [placeDrive, setPlaceDrive] = useState<PlaceDriveInfo | null>(null);
+  const [placeDriveLoading, setPlaceDriveLoading] = useState(false);
+  const [placeDriveError, setPlaceDriveError] = useState<string | null>(null);
+  const pendingPlaceGo = useRef(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [searchResults, setSearchResults] = useState<PlaceResult[]>([]);
   const [searchBusy, setSearchBusy] = useState(false);
@@ -905,20 +911,23 @@ export default function TrooperPingApp() {
   }
 
   function previewPlace(place: PlaceResult) {
+    flyToPlace(place);
+  }
+
+  function goToPlace(place: PlaceResult) {
     rememberPlace(place);
+    if (!userPosRef.current) {
+      pendingPlaceGo.current = true;
+      requestLiveGps();
+      return;
+    }
+    pendingPlaceGo.current = false;
     setSelectedPlace(null);
     setSelectedPing(null);
     setSelectedCamera(null);
-    setSearchQuery("");
-    setSearchResults([]);
     setSearchOpen(false);
     setLayersOpen(false);
-    setFollowUser(false);
-    if (!userPosRef.current && gps.phase !== "denied" && gps.phase !== "unsupported") {
-      armRecoveryOnDenyRef.current = true;
-      gps.start();
-    }
-    void nav.previewTo({ lat: place.lat, lng: place.lng, name: place.name });
+    void nav.startTo({ lat: place.lat, lng: place.lng, name: place.name });
   }
 
   const prevNavPhase = useRef<NavPhase>("idle");
@@ -976,6 +985,61 @@ export default function TrooperPingApp() {
     if (!target || !origin) return null;
     return distanceKm(origin.lat, origin.lng, target.lat, target.lng);
   }, [selectedPing, selectedCamera, selectedPlace, origin]);
+  const placeStraightKm = useMemo(() => {
+    if (!selectedPlace || !userPos) return null;
+    return distanceKm(userPos.lat, userPos.lng, selectedPlace.lat, selectedPlace.lng);
+  }, [selectedPlace, userPos]);
+
+  useEffect(() => {
+    if (!selectedPlace || !userPos) {
+      setPlaceDrive(null);
+      setPlaceDriveLoading(false);
+      setPlaceDriveError(null);
+      return;
+    }
+    let cancelled = false;
+    setPlaceDriveLoading(true);
+    setPlaceDriveError(null);
+    void fetchNavRoutes(userPos, selectedPlace)
+      .then((payload) => {
+        if (cancelled) return;
+        const route = payload.routes[0];
+        setPlaceDrive(
+          route
+            ? {
+                distanceMeters: route.distanceMeters,
+                durationSeconds: route.durationSeconds,
+              }
+            : null
+        );
+      })
+      .catch((err: unknown) => {
+        if (cancelled) return;
+        setPlaceDrive(null);
+        setPlaceDriveError(
+          err instanceof Error
+            ? err.message
+            : "Driving directions are temporarily unavailable."
+        );
+      })
+      .finally(() => {
+        if (!cancelled) setPlaceDriveLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedPlace, userPos]);
+
+  const startToRef = useRef(nav.startTo);
+  startToRef.current = nav.startTo;
+
+  useEffect(() => {
+    if (!pendingPlaceGo.current || !userPos || !selectedPlace) return;
+    const place = selectedPlace;
+    pendingPlaceGo.current = false;
+    setSelectedPlace(null);
+    void startToRef.current({ lat: place.lat, lng: place.lng, name: place.name });
+  }, [userPos, selectedPlace]);
 
   const themeClass = mapStyle === "day" ? "tp-theme-day" : "tp-theme-night";
   const needleRotation = heading == null ? 0 : heading;
@@ -1018,6 +1082,7 @@ export default function TrooperPingApp() {
           selectedPlace={navOpen ? navPlace : selectedPlace}
           onSelectPing={flyToPing}
           onSelectCamera={flyToCamera}
+          onSelectPlace={flyToPlace}
           pinDrop={pinDrop}
           pinAnchor={pinAnchor}
           onPinChange={onPinChange}
@@ -1299,11 +1364,10 @@ export default function TrooperPingApp() {
         onManageBilling={() => void openBillingPortal()}
       />
 
-      {!pinDrop && !navOpen && (
+      {!pinDrop && !navOpen && (selectedPing || selectedCamera) && (
         <FeatureCard
           ping={selectedPing}
           camera={selectedCamera}
-          place={selectedPlace}
           distanceKm={selectedDistance}
           onClose={() => {
             setSelectedPing(null);
@@ -1311,9 +1375,22 @@ export default function TrooperPingApp() {
             setSelectedPlace(null);
           }}
           onFlag={handleFlag}
-          onDirections={
-            selectedPlace ? () => previewPlace(selectedPlace) : undefined
-          }
+        />
+      )}
+
+      {!pinDrop && !navOpen && selectedPlace && (
+        <PlaceCard
+          place={selectedPlace}
+          straightLineKm={placeStraightKm}
+          drive={placeDrive}
+          driveLoading={placeDriveLoading}
+          driveError={placeDriveError}
+          gpsReady={Boolean(userPos)}
+          onGo={() => goToPlace(selectedPlace)}
+          onClose={() => {
+            pendingPlaceGo.current = false;
+            setSelectedPlace(null);
+          }}
         />
       )}
 

@@ -13,6 +13,8 @@ export interface PlaceResult {
   lat: number;
   lng: number;
   distanceKm: number | null;
+  poiClass?: string | null;
+  poiSubclass?: string | null;
 }
 
 export function formatDistanceMiles(km: number | null | undefined): string {
