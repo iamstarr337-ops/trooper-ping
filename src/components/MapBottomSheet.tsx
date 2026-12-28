@@ -17,6 +17,7 @@ interface MapBottomSheetProps {
   onSnap: (snap: SheetSnap) => void;
   status: string;
   pingCount: number;
+  nearbyCount: number;
   cameraCount: number;
   showCameras: boolean;
   camerasLoading: boolean;
@@ -52,6 +53,7 @@ export default function MapBottomSheet({
   onSnap,
   status,
   pingCount,
+  nearbyCount,
   cameraCount,
   showCameras,
   camerasLoading,
@@ -186,7 +188,7 @@ export default function MapBottomSheet({
               onClick={onReport}
               className="shrink-0 rounded-2xl bg-gradient-to-b from-sky-400 to-sky-600 px-3 py-2.5 text-[12px] font-extrabold text-zinc-950 shadow-[0_8px_24px_rgba(14,165,233,0.35)]"
             >
-              {subscribed ? "Report" : "Pro"}
+              Report
             </button>
           </div>
           <p className="mt-1.5 truncate px-1 text-[11px] text-zinc-400">
@@ -194,7 +196,11 @@ export default function MapBottomSheet({
             {showCameras
               ? ` · ${cameraCount} DOT camera${cameraCount === 1 ? "" : "s"}`
               : ""}
-            {` · ${pingCount} ping${pingCount === 1 ? "" : "s"}`}
+            {subscribed
+              ? ` · ${pingCount} ping${pingCount === 1 ? "" : "s"}`
+              : nearbyCount > 0
+                ? ` · ${nearbyCount} nearby`
+                : " · Lite"}
           </p>
         </div>
 
@@ -255,12 +261,44 @@ export default function MapBottomSheet({
             <div className="min-h-0 flex-1 overflow-y-auto pb-2">
               {tab === "pings" && (
                 <div className="space-y-1.5">
-                  {sortedPings.length === 0 && (
+                  {!subscribed && (
+                    <div className="rounded-[22px] border border-white/15 bg-white/10 px-4 py-5 text-center shadow-lg backdrop-blur-xl">
+                      <p className="text-[11px] font-bold uppercase tracking-wider text-sky-300">
+                        Live nearby activity
+                      </p>
+                      <p className="mt-2 text-base font-extrabold leading-snug">
+                        {nearbyCount > 0
+                          ? `${nearbyCount} active trooper${
+                              nearbyCount === 1 ? "" : "s"
+                            } near you`
+                          : "Live trooper locations are a Pro feature"}
+                      </p>
+                      <p className="mt-1.5 text-xs leading-relaxed text-zinc-300">
+                        Unlock exact pins, distances, and real-time alerts with
+                        Pro. Reporting stays free so the map stays fresh.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={onSubscribe}
+                        className="mt-4 w-full rounded-2xl bg-sky-400 py-3 text-sm font-extrabold text-zinc-950"
+                      >
+                        Unlock Pro — $5.99/mo
+                      </button>
+                      <button
+                        type="button"
+                        onClick={onReport}
+                        className="mt-2 w-full rounded-2xl border border-white/15 bg-black/20 py-2.5 text-sm font-semibold"
+                      >
+                        Report Trooper
+                      </button>
+                    </div>
+                  )}
+                  {subscribed && sortedPings.length === 0 && (
                     <p className="px-1 py-4 text-center text-sm text-zinc-400">
                       No nearby pings right now
                     </p>
                   )}
-                  {sortedPings.map((ping) => {
+                  {subscribed && sortedPings.map((ping) => {
                     const dist = origin
                       ? distanceKm(origin.lat, origin.lng, ping.lat, ping.lng)
                       : null;
@@ -384,7 +422,7 @@ export default function MapBottomSheet({
                       onClick={onSubscribe}
                       className="w-full rounded-2xl bg-sky-400 px-3 py-3 text-left text-sm font-extrabold text-zinc-950"
                     >
-                      Subscribe to TrooperPing Pro — $5.99/mo
+                      Unlock Pro — $5.99/mo
                     </button>
                   )}
                   <Link
@@ -416,9 +454,7 @@ export default function MapBottomSheet({
               onClick={onReport}
               className="w-full rounded-2xl bg-gradient-to-b from-sky-400 to-sky-600 py-3 text-sm font-extrabold text-zinc-950 shadow-[0_8px_28px_rgba(14,165,233,0.4)]"
             >
-              {subscribed
-                ? "Report Trooper Ping"
-                : "Subscribe to report — $5.99/mo"}
+              Report Trooper Ping
             </button>
           </div>
         )}

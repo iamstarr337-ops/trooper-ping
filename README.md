@@ -4,15 +4,16 @@ Crowdsourced live highway **state-trooper / LEO** sightings for US drivers.
 
 Mobile-first map (Leaflet + OpenStreetMap / Carto dark tiles). No paid map keys.
 
-**TrooperPing Pro** — **$5.99/mo** Stripe subscription unlocks the live nationwide feed, reporting, and flagging. Free users get a blurred Austin demo map only.
+**Lite (Free)** includes the full interactive map, place search, compass, speedometer, 34-state DOT cameras, and trooper reporting. **TrooperPing Pro** — **$5.99/mo** — unlocks live trooper pin locations, exact nearby distances, flagging, and real-time alerts.
 
 ## Features (MVP)
 
-- GPS locate + big **I see a trooper** report button (subscribers)
+- GPS locate + **Report Trooper Ping** for Lite and Pro (rate-limited)
 - Report type: **moving** | **parked/posted**, optional note, anonymous
 - Nearby pings API with soft fade (~45 min) and hard expire (~2 hr)
 - Stripe Checkout subscription + Customer Portal + webhook sync
-- Free tier: Austin demo seeds only (`demo: true`), read-only
+- Lite: full map/cameras/reporting; `GET /api/pings` returns counts only (`gated: true`, no coordinates)
+- Pro: live trooper pins, nearby list, and flagging
 - Basic per-IP rate limits + flag endpoint (subscribers)
 - Short Terms / disclaimer
 - PWA manifest basics
@@ -28,8 +29,8 @@ Mobile-first map (Leaflet + OpenStreetMap / Carto dark tiles). No paid map keys.
 
 | Method | Path | Notes |
 |--------|------|--------|
-| `GET` | `/api/pings?lat=&lng=&radiusKm=` | Full nearby feed if subscribed; else Austin demo + `demo:true` |
-| `POST` | `/api/pings` | Create ping — **requires subscription** (402 otherwise) |
+| `GET` | `/api/pings?lat=&lng=&radiusKm=` | Pro: full nearby feed + coordinates. Lite: `{ gated: true, pings: [], activeCount, nearbyCount }` |
+| `POST` | `/api/pings` | Create ping — open to Lite and Pro (rate-limited) |
 | `POST` | `/api/pings/[id]/flag` | Flag — **requires subscription** |
 | `POST` | `/api/checkout` | Create Stripe Checkout Session (`mode: subscription`) |
 | `POST` | `/api/checkout/complete` | Exchange `session_id` → set session cookie |

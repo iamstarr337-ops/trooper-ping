@@ -122,7 +122,7 @@ export function requireSubscribed(): {
     return {
       ok: false,
       response: NextResponse.json(
-        { error: "subscription_required", message: "Subscribe to unlock live pings and reporting." },
+        { error: "subscription_required", message: "Subscribe to unlock live trooper locations and flagging." },
         { status: 402 }
       ),
     };
