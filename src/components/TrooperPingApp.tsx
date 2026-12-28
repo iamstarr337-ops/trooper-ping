@@ -744,8 +744,8 @@ export default function TrooperPingApp() {
 
         {!subscribed && meLoaded && (
           <div className="px-3 pointer-events-none">
-            <div className="tp-glass pointer-events-auto mx-auto flex w-full max-w-md items-center justify-between gap-2 rounded-full px-3.5 py-2 shadow-lg">
-              <p className="min-w-0 truncate text-[11px] font-semibold text-zinc-100">
+            <div className="tp-glass pointer-events-auto mx-auto flex w-full max-w-md flex-col gap-2 rounded-2xl px-3.5 py-2.5 shadow-lg sm:flex-row sm:items-center sm:justify-between">
+              <p className="text-[11px] font-semibold leading-snug text-zinc-100">
                 {nearbyCount > 0
                   ? `${nearbyCount} active trooper${
                       nearbyCount === 1 ? "" : "s"
@@ -760,7 +760,7 @@ export default function TrooperPingApp() {
                 type="button"
                 onClick={() => void startCheckout()}
                 disabled={checkoutBusy}
-                className="shrink-0 rounded-full bg-sky-400 px-2.5 py-1.5 text-[11px] font-extrabold text-zinc-950 disabled:opacity-60"
+                className="w-full shrink-0 rounded-full bg-sky-400 px-2.5 py-1.5 text-[11px] font-extrabold text-zinc-950 disabled:opacity-60 sm:w-auto"
               >
                 {checkoutBusy ? "…" : "Unlock Pro ($5.99/mo)"}
               </button>
