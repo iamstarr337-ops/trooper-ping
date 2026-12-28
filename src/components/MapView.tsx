@@ -30,6 +30,14 @@ import {
 import "maplibre-gl/dist/maplibre-gl.css";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Gauge, MapPin, Shield } from "lucide-react";
+import {
+  addPoiIconImage,
+  installPoiIcons,
+  loadPoiIconImages,
+  placeFromPoiFeature,
+  POI_SYMBOL_LAYERS,
+  queryPoiAtPoint,
+} from "@/lib/poiIcons";
 
 const CAMERA_BOUNDS_PAD = 0.1;
 const CAMERA_REFRESH_DEBOUNCE_MS = 175;
@@ -79,6 +87,7 @@ interface MapViewProps {
   selectedPlace?: PlaceResult | null;
   onSelectPing?: (ping: Ping) => void;
   onSelectCamera?: (camera: Camera) => void;
+  onSelectPlace?: (place: PlaceResult) => void;
   onUserPan?: () => void;
   onMapTap?: () => void;
   onVisibleCameraCount?: (count: number) => void;
@@ -182,6 +191,33 @@ function collapseMapAttribution(map: MapLibreMap) {
   attrib.open = false;
   const button = attrib.querySelector(".maplibregl-ctrl-attrib-button");
   button?.setAttribute("aria-expanded", "false");
+}
+
+const poiCursorGen = new WeakMap<MapLibreMap, number>();
+
+function bindPoiCursor(map: MapLibreMap, isPinDrop: () => boolean) {
+  const gen = (poiCursorGen.get(map) ?? 0) + 1;
+  poiCursorGen.set(map, gen);
+  for (const id of POI_SYMBOL_LAYERS) {
+    if (!map.getLayer(id)) continue;
+    map.on("mouseenter", id, () => {
+      if (poiCursorGen.get(map) !== gen) return;
+      map.getCanvas().style.cursor = isPinDrop() ? "crosshair" : "pointer";
+    });
+    map.on("mouseleave", id, () => {
+      if (poiCursorGen.get(map) !== gen) return;
+      map.getCanvas().style.cursor = isPinDrop() ? "crosshair" : "";
+    });
+  }
+}
+
+function refreshPoiPresentation(
+  map: MapLibreMap,
+  isPinDrop: () => boolean
+) {
+  showPoisEarlier(map);
+  bindPoiCursor(map, isPinDrop);
+  void installPoiIcons(map);
 }
 
 function showPoisEarlier(map: MapLibreMap) {
@@ -404,6 +440,7 @@ export default function MapView({
   selectedPlace = null,
   onSelectPing,
   onSelectCamera,
+  onSelectPlace,
   onUserPan,
   onMapTap,
   onVisibleCameraCount,
@@ -429,6 +466,7 @@ export default function MapView({
   const showCamerasRef = useRef(showCameras);
   const onViewportRef = useRef(onCameraViewport);
   const onSelectCameraRef = useRef(onSelectCamera);
+  const onSelectPlaceRef = useRef(onSelectPlace);
   const onVisibleCountRef = useRef(onVisibleCameraCount);
   const onUserPanRef = useRef(onUserPan);
   const onMapTapRef = useRef(onMapTap);
@@ -600,6 +638,7 @@ export default function MapView({
   showCamerasRef.current = showCameras;
   onViewportRef.current = onCameraViewport;
   onSelectCameraRef.current = onSelectCamera;
+  onSelectPlaceRef.current = onSelectPlace;
   onVisibleCountRef.current = onVisibleCameraCount;
   onUserPanRef.current = onUserPan;
   onMapTapRef.current = onMapTap;
@@ -636,9 +675,19 @@ export default function MapView({
       timer = setTimeout(emitViewport, CAMERA_REFRESH_DEBOUNCE_MS);
     };
 
+    map.on("styleimagemissing", (event) => {
+      const id = event.id;
+      if (!id.startsWith("tp-poi-")) return;
+      if (addPoiIconImage(map, id)) return;
+      void loadPoiIconImages().then(() => {
+        addPoiIconImage(map, id);
+      });
+    });
+    void loadPoiIconImages();
+
     map.on("load", () => {
       styleReady.current = true;
-      showPoisEarlier(map);
+      refreshPoiPresentation(map, () => pinDropRef.current);
       emitViewport();
       collapseMapAttribution(map);
     });
@@ -727,6 +776,14 @@ export default function MapView({
           0
       ) {
         return;
+      }
+      const poi = queryPoiAtPoint(map, event.point);
+      if (poi) {
+        const place = placeFromPoiFeature(poi);
+        if (place) {
+          onSelectPlaceRef.current?.(place);
+          return;
+        }
       }
       onMapTapRef.current?.();
     });
@@ -859,7 +916,7 @@ export default function MapView({
         map.once("style.load", () => {
           if (cancelled) return;
           styleReady.current = true;
-          showPoisEarlier(map);
+          refreshPoiPresentation(map, () => pinDropRef.current);
           syncCameraLayer(map);
           ensureNavLayers(
             map,
@@ -872,7 +929,10 @@ export default function MapView({
         if (!cancelled) {
           map.setStyle("https://tiles.openfreemap.org/styles/liberty");
           map.once("style.load", () => {
-            if (!cancelled) collapseMapAttribution(map);
+            if (!cancelled) {
+              refreshPoiPresentation(map, () => pinDropRef.current);
+              collapseMapAttribution(map);
+            }
           });
         }
       }
