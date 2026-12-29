@@ -405,14 +405,18 @@ body {
 
 .tp-wx-chip,
 .tp-wx-card {
+  --tp-wx-radius: 26px;
   position: relative;
   overflow: hidden;
   isolation: isolate;
-  border-radius: 20px;
+  border-radius: var(--tp-wx-radius);
+  clip-path: inset(0 round var(--tp-wx-radius));
   color: #fff;
   background: linear-gradient(160deg, #06123a 0%, #0b2a7a 100%);
   box-shadow:
-    0 0 16px rgba(58, 123, 255, 0.28),
+    0 0 0 1px rgba(58, 123, 255, 0.35),
+    0 0 18px rgba(58, 123, 255, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
     0 10px 24px rgba(0, 0, 0, 0.32);
 }
 
@@ -421,13 +425,15 @@ body {
   min-width: 4.6rem;
   padding: 0;
   border: 0;
-  background: transparent;
+  appearance: none;
+  -webkit-appearance: none;
+  background: linear-gradient(160deg, #06123a 0%, #0b2a7a 100%);
   text-align: left;
 }
 
 .tp-wx-chip.is-compact {
+  --tp-wx-radius: 999px;
   min-width: 0;
-  border-radius: 18px;
 }
 
 .tp-wx-card {
@@ -435,7 +441,6 @@ body {
   top: calc(100% + 8px);
   left: 0;
   width: min(16.5rem, calc(100vw - 5.5rem));
-  border-radius: 22px;
 }
 
 .tp-wx-scene {
@@ -443,6 +448,8 @@ body {
   inset: 0;
   pointer-events: none;
   overflow: hidden;
+  border-radius: inherit;
+  clip-path: inset(0 round var(--tp-wx-radius, 26px));
 }
 
 .tp-wx-disc {
@@ -465,7 +472,7 @@ body {
   bottom: -52%;
   background:
     radial-gradient(circle at 32% 28%, rgba(255, 255, 255, 0.2), transparent 46%),
-    linear-gradient(150deg, #2bb3a3 0%, #0e5e5a 100%);
+    linear-gradient(150deg, #00d1c1 0%, #0e5e5a 100%);
   animation: tp-wx-disc-teal 18s ease-in-out infinite;
 }
 
@@ -484,49 +491,49 @@ body {
   background:
     radial-gradient(circle at 38% 34%, rgba(245, 197, 66, 0.38), transparent 42%),
     radial-gradient(circle at 32% 28%, rgba(255, 255, 255, 0.2), transparent 46%),
-    linear-gradient(150deg, #2bb3a3 0%, #0e5e5a 100%);
+    linear-gradient(150deg, #00d1c1 0%, #0e5e5a 100%);
 }
 
 .tp-wx-accent-clear-night .tp-wx-disc-teal {
   background:
     radial-gradient(circle at 38% 34%, rgba(76, 61, 153, 0.4), transparent 42%),
     radial-gradient(circle at 32% 28%, rgba(255, 255, 255, 0.2), transparent 46%),
-    linear-gradient(150deg, #2bb3a3 0%, #0e5e5a 100%);
+    linear-gradient(150deg, #00d1c1 0%, #0e5e5a 100%);
 }
 
 .tp-wx-accent-cloudy .tp-wx-disc-teal {
   background:
     radial-gradient(circle at 38% 34%, rgba(196, 181, 253, 0.34), transparent 42%),
     radial-gradient(circle at 32% 28%, rgba(255, 255, 255, 0.2), transparent 46%),
-    linear-gradient(150deg, #2bb3a3 0%, #0e5e5a 100%);
+    linear-gradient(150deg, #00d1c1 0%, #0e5e5a 100%);
 }
 
 .tp-wx-accent-rain .tp-wx-disc-teal {
   background:
     radial-gradient(circle at 38% 34%, rgba(34, 211, 238, 0.36), transparent 42%),
     radial-gradient(circle at 32% 28%, rgba(255, 255, 255, 0.2), transparent 46%),
-    linear-gradient(150deg, #2bb3a3 0%, #0e5e5a 100%);
+    linear-gradient(150deg, #00d1c1 0%, #0e5e5a 100%);
 }
 
 .tp-wx-accent-storm .tp-wx-disc-teal {
   background:
     radial-gradient(circle at 38% 34%, rgba(139, 92, 246, 0.38), transparent 42%),
     radial-gradient(circle at 32% 28%, rgba(255, 255, 255, 0.2), transparent 46%),
-    linear-gradient(150deg, #2bb3a3 0%, #0e5e5a 100%);
+    linear-gradient(150deg, #00d1c1 0%, #0e5e5a 100%);
 }
 
 .tp-wx-accent-snow .tp-wx-disc-teal {
   background:
     radial-gradient(circle at 38% 34%, rgba(224, 242, 254, 0.42), transparent 42%),
     radial-gradient(circle at 32% 28%, rgba(255, 255, 255, 0.2), transparent 46%),
-    linear-gradient(150deg, #2bb3a3 0%, #0e5e5a 100%);
+    linear-gradient(150deg, #00d1c1 0%, #0e5e5a 100%);
 }
 
 .tp-wx-accent-fog .tp-wx-disc-teal {
   background:
     radial-gradient(circle at 38% 34%, rgba(156, 163, 175, 0.4), transparent 42%),
     radial-gradient(circle at 32% 28%, rgba(255, 255, 255, 0.2), transparent 46%),
-    linear-gradient(150deg, #2bb3a3 0%, #0e5e5a 100%);
+    linear-gradient(150deg, #00d1c1 0%, #0e5e5a 100%);
 }
 
 .tp-wx-warning .tp-wx-disc-teal {
@@ -576,6 +583,8 @@ body {
   height: 100%;
   opacity: 0.14;
   mix-blend-mode: overlay;
+  border-radius: inherit;
+  overflow: hidden;
 }
 
 .tp-wx-glass {
@@ -583,9 +592,10 @@ body {
   z-index: 1;
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 7px 9px;
+  gap: 8px;
+  padding: 8px 12px 8px 10px;
   border-radius: inherit;
+  overflow: hidden;
   background: rgba(6, 18, 58, 0.18);
   border: 1px solid rgba(255, 255, 255, 0.18);
   backdrop-filter: blur(10px) saturate(1.25);
@@ -612,13 +622,21 @@ body {
 }
 
 .tp-wx-chip.is-compact .tp-wx-glass {
-  padding: 6px 8px;
+  padding: 7px 11px 7px 9px;
 }
 
-.tp-wx-icon {
-  display: flex;
-  color: #fff;
+.tp-wx-glyph {
+  display: block;
+  flex: 0 0 auto;
   filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.35));
+}
+
+.tp-wx-copy {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
 }
 
 .tp-wx-temp,
@@ -643,28 +661,36 @@ body {
 
 .tp-wx-temp {
   font-variant-numeric: tabular-nums;
-  font-weight: 650;
-  font-size: 22px;
-  line-height: 1;
-  letter-spacing: -0.04em;
+  font-weight: 300;
+  font-size: 28px;
+  line-height: 0.95;
+  letter-spacing: -0.05em;
 }
 
 .tp-wx-temp-lg {
-  font-size: 34px;
+  font-size: 40px;
 }
 
 .tp-wx-chip.is-compact .tp-wx-temp {
-  font-size: 18px;
+  font-size: 20px;
 }
 
 .tp-wx-cond {
-  max-width: 4.4rem;
+  max-width: 5.2rem;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.01em;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.tp-wx-range {
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: rgba(225, 232, 255, 0.72);
+  text-shadow: 0 1px 8px rgba(10, 30, 110, 0.4);
 }
 
 .tp-wx-card-body {
@@ -680,8 +706,9 @@ body {
 
 .tp-wx-alert {
   margin-top: 10px;
-  border-radius: 12px;
-  padding: 8px 9px;
+  border-radius: 18px;
+  overflow: hidden;
+  padding: 8px 10px;
   font-size: 11px;
   line-height: 1.35;
   color: #fff;
@@ -710,9 +737,13 @@ body {
   flex-direction: column;
   align-items: center;
   gap: 4px;
+  padding: 6px 2px;
+  border-radius: 999px;
+  overflow: hidden;
   font-size: 10px;
   font-weight: 650;
   color: rgba(255, 255, 255, 0.9);
+  background: rgba(255, 255, 255, 0.06);
 }
 
 .tp-wx-hours .tp-wx-temp {
