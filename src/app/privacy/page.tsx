@@ -55,7 +55,8 @@ export default function PrivacyPage() {
             your permission — to center the map, show nearby sightings, estimate
             mph, look up a posted limit for the current road, or attach a
             location to a report you submit. Idle speed-limit lookups send
-            coordinates to OpenStreetMap Overpass. Speed and posted limits are
+            coordinates to OpenStreetMap Overpass. Local weather lookups send
+            coordinates to the US National Weather Service. Speed and posted limits are
             estimates only, not a certified speedometer or a substitute for
             road signs. You can deny location permission in your browser or
             device settings; some features may not work without it.
