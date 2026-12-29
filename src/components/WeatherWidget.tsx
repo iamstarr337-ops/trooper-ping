@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
   Cloud,
@@ -72,21 +72,55 @@ function formatHour(startTime: string): string {
 function paletteClass(weather: LocalWeather): string {
   if (weather.alertLevel === "warning") return "tp-wx-warning";
   if (weather.alertLevel === "watch") return "tp-wx-watch";
-  return `tp-wx-magenta tp-wx-accent-${weather.condition}`;
+  return `tp-wx-teal tp-wx-accent-${weather.condition}`;
 }
 
-function Mesh({
-  night,
-}: {
-  night: boolean;
-}) {
+const WX_GAP_PX = 8;
+
+function mapShell(): HTMLElement | null {
+  return document.querySelector(".tp-map-shell");
+}
+
+function chromeBottom(navLive: boolean): number | null {
+  if (navLive) {
+    const hud = document.querySelector(".tp-nav-top");
+    if (!hud) return null;
+    const kids = Array.from(hud.children) as HTMLElement[];
+    if (kids.length === 0) return hud.getBoundingClientRect().bottom;
+    return Math.max(...kids.map((kid) => kid.getBoundingClientRect().bottom));
+  }
+  const pills = document.querySelector("[data-tp-top-pills]");
+  const social = document.querySelector("[data-tp-social-proof]");
+  const bottoms: number[] = [];
+  if (pills) bottoms.push(pills.getBoundingClientRect().bottom);
+  if (social) bottoms.push(social.getBoundingClientRect().bottom);
+  return bottoms.length > 0 ? Math.max(...bottoms) : null;
+}
+
+function clearWeatherLayoutVars() {
+  const shell = mapShell();
+  if (!shell) return;
+  shell.style.removeProperty("--tp-wx-top");
+  shell.style.removeProperty("--tp-below-wx");
+}
+
+function Discs({ grainId }: { grainId: string }) {
   return (
-    <span className="tp-wx-mesh" aria-hidden>
-      <span className="tp-wx-blob tp-wx-blob-a" />
-      <span className="tp-wx-blob tp-wx-blob-b" />
-      <span className="tp-wx-blob tp-wx-blob-c" />
-      <span className="tp-wx-blob tp-wx-blob-accent" />
-      {night && <span className="tp-wx-stars" />}
+    <span className="tp-wx-scene" aria-hidden>
+      <span className="tp-wx-disc tp-wx-disc-teal" />
+      <span className="tp-wx-disc tp-wx-disc-peri" />
+      <svg className="tp-wx-grain" aria-hidden>
+        <filter id={grainId} x="0" y="0" width="100%" height="100%">
+          <feTurbulence
+            type="fractalNoise"
+            baseFrequency="0.85"
+            numOctaves="2"
+            stitchTiles="stitch"
+          />
+          <feColorMatrix type="saturate" values="0" />
+        </filter>
+        <rect width="100%" height="100%" filter={`url(#${grainId})`} />
+      </svg>
     </span>
   );
 }
@@ -99,11 +133,13 @@ export default function WeatherWidget({
   const [open, setOpen] = useState(false);
   const [paused, setPaused] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
+  const chipRef = useRef<HTMLButtonElement>(null);
   const labelId = useId();
   const conditionLabel = shortConditionLabel(weather.condition);
   const alert = weather.alerts[0] ?? null;
-  const nightStars =
-    weather.condition === "clear-night" && weather.alertLevel === "none";
+  const grainSafeId = labelId.replace(/:/g, "");
+  const grainChipId = `tp-wx-grain-chip-${grainSafeId}`;
+  const grainCardId = `tp-wx-grain-card-${grainSafeId}`;
 
   useEffect(() => {
     const sync = () => setPaused(document.hidden);
@@ -136,6 +172,60 @@ export default function WeatherWidget({
     setOpen(false);
   }, [compact, navLive]);
 
+  useLayoutEffect(() => {
+    const shell = mapShell();
+    const anchor = rootRef.current;
+    if (!shell || !anchor) return;
+
+    const publish = () => {
+      const originTop = (
+        anchor.offsetParent instanceof HTMLElement
+          ? anchor.offsetParent
+          : shell
+      ).getBoundingClientRect().top;
+      const chrome = chromeBottom(navLive);
+      const top =
+        chrome != null
+          ? chrome - originTop + WX_GAP_PX
+          : WX_GAP_PX;
+      shell.style.setProperty("--tp-wx-top", `${Math.round(top)}px`);
+      const chip = chipRef.current;
+      if (chip) {
+        const below = chip.getBoundingClientRect().bottom - originTop + WX_GAP_PX;
+        shell.style.setProperty("--tp-below-wx", `${Math.round(below)}px`);
+      }
+    };
+
+    publish();
+    const observer = new ResizeObserver(publish);
+    const watch = [
+      document.querySelector("[data-tp-top-pills]"),
+      document.querySelector("[data-tp-social-proof]"),
+      document.querySelector(".tp-safe-top-stack"),
+      document.querySelector(".tp-nav-top"),
+      chipRef.current,
+    ];
+    for (const node of watch) {
+      if (node) observer.observe(node);
+    }
+    const mutations = new MutationObserver(() => {
+      const social = document.querySelector("[data-tp-social-proof]");
+      if (social) observer.observe(social);
+      publish();
+    });
+    const stack = document.querySelector(".tp-safe-top-stack");
+    if (stack) mutations.observe(stack, { childList: true, subtree: true });
+    window.addEventListener("resize", publish);
+    window.visualViewport?.addEventListener("resize", publish);
+    return () => {
+      observer.disconnect();
+      mutations.disconnect();
+      window.removeEventListener("resize", publish);
+      window.visualViewport?.removeEventListener("resize", publish);
+      clearWeatherLayoutVars();
+    };
+  }, [navLive, compact, weather.alertLevel, open]);
+
   const surface = `${paletteClass(weather)} ${paused ? "tp-wx-paused" : ""}`;
 
   return (
@@ -153,6 +243,7 @@ export default function WeatherWidget({
       )}
       <div className="pointer-events-auto relative z-[23]">
         <button
+          ref={chipRef}
           type="button"
           aria-expanded={open}
           aria-controls={labelId}
@@ -164,7 +255,7 @@ export default function WeatherWidget({
             weather.alertLevel === "warning" ? "is-warning" : ""
           }`}
         >
-          <Mesh night={nightStars} />
+          <Discs grainId={grainChipId} />
           <span className="tp-wx-glass">
             <span className="tp-wx-icon">
               {weather.alertLevel !== "none" ? (
@@ -200,7 +291,7 @@ export default function WeatherWidget({
             aria-label="Local weather details"
             className={`tp-wx-card ${surface}`}
           >
-            <Mesh night={nightStars} />
+            <Discs grainId={grainCardId} />
             <div className="tp-wx-glass tp-wx-card-body">
               <div className="tp-wx-card-head">
                 <WeatherIcon condition={weather.condition} size={22} />

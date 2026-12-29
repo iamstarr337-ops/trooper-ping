@@ -1295,9 +1295,8 @@ export default function TrooperPingApp() {
       {!navLive && !pinDrop && (
         <div className="tp-safe-top-stack absolute top-0 left-0 right-0 z-20 pointer-events-none">
           <div
-            className={`flex items-center justify-center gap-1.5 px-3 ${
-              localWeather ? "pl-[5.9rem] pr-[5.9rem]" : ""
-            }`}
+            data-tp-top-pills=""
+            className="flex items-center justify-center gap-1.5 px-3"
           >
             <button
               type="button"
@@ -1348,10 +1347,7 @@ export default function TrooperPingApp() {
               <SpeedLimitSign mph={postedLimitMph} compact />
             )}
           </div>
-          <SocialProofPill
-            stats={socialStats}
-            insetForWeather={Boolean(localWeather)}
-          />
+          <SocialProofPill stats={socialStats} />
           {toast && (
             <div className="mt-2 flex justify-center px-4 pointer-events-none">
               <div className="rounded-full bg-zinc-100 px-4 py-2 text-sm font-medium text-zinc-900 shadow-xl">

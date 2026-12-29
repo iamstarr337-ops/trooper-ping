@@ -9,13 +9,9 @@ import {
 
 interface SocialProofPillProps {
   stats: SocialProofStats | null;
-  insetForWeather?: boolean;
 }
 
-export default function SocialProofPill({
-  stats,
-  insetForWeather = false,
-}: SocialProofPillProps) {
+export default function SocialProofPill({ stats }: SocialProofPillProps) {
   const lines = useMemo(() => qualifyingSocialProofLines(stats), [stats]);
   const linesKey = lines.join("|");
   const [index, setIndex] = useState(0);
@@ -37,9 +33,8 @@ export default function SocialProofPill({
 
   return (
     <div
-      className={`mt-1.5 flex justify-center px-3 pointer-events-none ${
-        insetForWeather ? "pl-[5.9rem] pr-[5.9rem]" : ""
-      }`}
+      data-tp-social-proof=""
+      className="mt-1.5 flex justify-center px-3 pointer-events-none"
     >
       <p className="tp-glass max-w-[min(100%,18rem)] truncate rounded-full px-2.5 py-0.5 text-[10px] font-semibold tracking-tight text-zinc-300 shadow-md">
         {label}
