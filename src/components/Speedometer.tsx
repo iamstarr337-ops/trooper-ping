@@ -6,6 +6,7 @@ interface SpeedometerProps {
   /** Horizontal GPS accuracy in meters, when known */
   accuracyM?: number | null;
   compact?: boolean;
+  overLimit?: boolean;
 }
 
 /** Glanceable GPS speed readout (mph). Not a certified speedometer. */
@@ -14,6 +15,7 @@ export default function Speedometer({
   active,
   accuracyM,
   compact = false,
+  overLimit = false,
 }: SpeedometerProps) {
   const has = mph != null && Number.isFinite(mph);
   const display = !has
@@ -37,17 +39,29 @@ export default function Speedometer({
         className="pointer-events-none text-center"
         aria-live="polite"
         aria-label={
-          !has ? "Speed unavailable" : `Current speed ${display} miles per hour`
+          !has
+            ? "Speed unavailable"
+            : overLimit
+              ? `Current speed ${display} miles per hour, over the posted limit`
+              : `Current speed ${display} miles per hour`
         }
       >
         <p
           className={`text-[22px] font-black tabular-nums leading-none ${
-            active ? "text-amber-200" : "text-zinc-200"
+            overLimit
+              ? "text-red-500"
+              : active
+                ? "text-amber-200"
+                : "text-zinc-200"
           }`}
         >
           {display}
         </p>
-        <p className="text-[9px] font-bold uppercase tracking-wider text-amber-300">
+        <p
+          className={`text-[9px] font-bold uppercase tracking-wider ${
+            overLimit ? "text-red-400" : "text-amber-300"
+          }`}
+        >
           mph
         </p>
       </div>
@@ -59,7 +73,11 @@ export default function Speedometer({
       className="pointer-events-none"
       aria-live="polite"
       aria-label={
-        !has ? "Speed unavailable" : `Current speed ${display} miles per hour`
+        !has
+          ? "Speed unavailable"
+          : overLimit
+            ? `Current speed ${display} miles per hour, over the posted limit`
+            : `Current speed ${display} miles per hour`
       }
     >
       <div
@@ -67,10 +85,18 @@ export default function Speedometer({
           active ? "ring-2 ring-amber-400/35" : ""
         }`}
       >
-        <span className="text-[28px] font-black tabular-nums leading-none tracking-tight">
+        <span
+          className={`text-[28px] font-black tabular-nums leading-none tracking-tight ${
+            overLimit ? "text-red-500" : ""
+          }`}
+        >
           {display}
         </span>
-        <span className="mt-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-300">
+        <span
+          className={`mt-0.5 text-[10px] font-bold uppercase tracking-wider ${
+            overLimit ? "text-red-400" : "text-amber-300"
+          }`}
+        >
           mph
         </span>
       </div>

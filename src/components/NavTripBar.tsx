@@ -3,6 +3,7 @@
 import { formatEtaClock, formatNavDistance, formatNavDuration } from "@/lib/navFormat";
 import { MapPin } from "lucide-react";
 import Speedometer from "./Speedometer";
+import SpeedLimitSign from "./SpeedLimitSign";
 
 interface NavTripBarProps {
   etaMs: number;
@@ -15,6 +16,8 @@ interface NavTripBarProps {
   routeAlertCount: number;
   speedMph: number | null;
   speedAccuracyM: number | null;
+  speedLimitMph?: number | null;
+  overLimit?: boolean;
   chromeOpen: boolean;
   onToggleChrome: () => void;
   onToggleVoice: () => void;
@@ -36,6 +39,8 @@ export default function NavTripBar({
   routeAlertCount,
   speedMph,
   speedAccuracyM,
+  speedLimitMph = null,
+  overLimit = false,
   chromeOpen,
   onToggleChrome,
   onToggleVoice,
@@ -82,11 +87,13 @@ export default function NavTripBar({
               </p>
             )}
           </div>
+          {speedLimitMph != null && <SpeedLimitSign mph={speedLimitMph} compact />}
           <Speedometer
             compact
             mph={speedMph}
             active={speedMph != null}
             accuracyM={speedAccuracyM}
+            overLimit={overLimit}
           />
           {!arrived && (
             <button

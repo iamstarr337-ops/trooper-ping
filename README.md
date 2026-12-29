@@ -4,7 +4,7 @@ Crowdsourced live highway **state-trooper / LEO** sightings for US drivers.
 
 Mobile-first map (MapLibre). Routing uses Mapbox live traffic when `MAPBOX_ACCESS_TOKEN` is set on the server, and falls back to public OSRM. Place search prefers Mapbox Geocoding v6, then ArcGIS → Nominatim → Photon.
 
-**Lite (Free)** includes the full interactive map, live-traffic navigation and alternate routes, place search, recent destinations, compass, speedometer, in-app live DOT cameras, dropping pings, and a nearby trooper count teaser. **TrooperPing Pro** — **$5.99/mo** — unlocks live trooper pin locations, exact nearby distances, automatic proximity alerts, and trooper-on-route warnings.
+**Lite (Free)** includes the full interactive map, live-traffic navigation and alternate routes, place search, recent destinations, compass, speedometer, posted speed limits with over-limit warnings, in-app live DOT cameras, dropping pings, and a nearby trooper count teaser. **TrooperPing Pro** — **$5.99/mo** — unlocks live trooper pin locations, exact nearby distances, automatic proximity alerts, and trooper-on-route warnings.
 
 ## Features (MVP)
 
@@ -38,8 +38,9 @@ Mobile-first map (MapLibre). Routing uses Mapbox live traffic when `MAPBOX_ACCES
 | `GET` | `/api/heatmap?filter=&tz=` | Aggregated hotspot cells. Lite: coarse/blurred. Pro (Stripe or unexpired grant): full detail. Filters: `now`, `weekday_nights`, `weekends`, `all`. |
 | `GET` | `/api/me` | `{ subscribed: boolean, trustedReporter?: boolean, … }` including complimentary grant + invite code |
 | `POST` | `/api/growth/ref` | Persist first-touch invite `ref` for a new visitor |
-| `GET` | `/api/navigation/route?fromLat=&fromLng=&toLat=&toLng=` | Free driving routes. Mapbox `driving-traffic` when the server token is set and under the monthly cap; otherwise public OSRM. `{ routes, provider, trafficAware }` |
+| `GET` | `/api/navigation/route?fromLat=&fromLng=&toLat=&toLng=` | Free driving routes. Mapbox `driving-traffic` when the server token is set and under the monthly cap; otherwise public OSRM. Mapbox responses include per-segment posted limits from `annotations=maxspeed`. `{ routes, provider, trafficAware }` |
 | `GET` | `/api/navigation/status` | `{ provider, trafficAware, mapboxConfigured, month, used, cap, remaining }` — no secrets. |
+| `GET` | `/api/navigation/speed-limit?lat=&lng=` | Free OSM posted limit for idle driving. Overpass lookup, ~50 m / 24h cache, 1 request / 10s / client. `{ mph }` or `{ mph: null }` when unknown. |
 | `GET` | `/api/places/search?q=&lat=&lng=` | Place search: Mapbox Geocoding v6, then ArcGIS → Nominatim → Photon. `{ results: [...] }` |
 | `GET` | `/api/places/reverse?lat=&lng=` | Pin-drop road label. Mapbox reverse first, then Nominatim, then ArcGIS. |
 | `POST` | `/api/billing-portal` | Stripe Customer Portal session |

@@ -58,6 +58,9 @@ import type { PlaceResult } from "@/lib/places";
 import { placeNeedsNameLookup } from "@/lib/poiIcons";
 import { distanceKm } from "@/lib/geo";
 import { useCompass } from "@/hooks/useCompass";
+import { usePostedSpeedLimit } from "@/hooks/usePostedSpeedLimit";
+import { useOverLimitWarning } from "@/hooks/useOverLimitWarning";
+import SpeedLimitSign from "./SpeedLimitSign";
 import { Layers, LocateFixed } from "lucide-react";
 import { useHeatmap } from "@/hooks/useHeatmap";
 import type { HeatmapFilter } from "@/lib/heatmapShared";
@@ -450,6 +453,18 @@ export default function TrooperPingApp() {
   const navOpen = nav.phase !== "idle";
   navLiveRef.current = navLive;
   useScreenWakeLock(nav.phase === "navigating");
+  const postedLimitMph = usePostedSpeedLimit({
+    userPos,
+    speedMph,
+    navigating: nav.phase === "navigating",
+    arrived: nav.phase === "arrived",
+    route: nav.selectedRoute,
+  });
+  const overLimit = useOverLimitWarning({
+    speedMph,
+    limitMph: postedLimitMph,
+    extraMuted: navLive ? !nav.voiceOn : false,
+  });
 
   const visibleCameras = useMemo(() => {
     if (cameraStateFilter === "all") return cameras;
@@ -1265,7 +1280,7 @@ export default function TrooperPingApp() {
 
       {!navLive && !pinDrop && (
         <div className="tp-safe-top-stack absolute top-0 left-0 right-0 z-20 pointer-events-none">
-          <div className="flex justify-center px-3">
+          <div className="flex items-center justify-center gap-1.5 px-3">
             <button
               type="button"
               onClick={() => {
@@ -1298,10 +1313,22 @@ export default function TrooperPingApp() {
                             activeCount === 1 ? "" : "s"
                           } nearby · Unlock Pro`
                         : "Unlock Pro"}
-                  {speedMph != null ? ` · ${Math.round(speedMph)} mph` : ""}
+                  {speedMph != null ? (
+                    <>
+                      {" · "}
+                      <span className={overLimit ? "text-red-400" : undefined}>
+                        {Math.round(speedMph)} mph
+                      </span>
+                    </>
+                  ) : (
+                    ""
+                  )}
                 </span>
               </span>
             </button>
+            {postedLimitMph != null && !navLive && (
+              <SpeedLimitSign mph={postedLimitMph} compact />
+            )}
           </div>
           {toast && (
             <div className="mt-2 flex justify-center px-4 pointer-events-none">
@@ -1630,6 +1657,8 @@ export default function TrooperPingApp() {
           routeAlertCount={subscribed ? corridorIds.length : 0}
           speedMph={speedMph}
           speedAccuracyM={speedAccuracyM}
+          speedLimitMph={postedLimitMph}
+          overLimit={overLimit}
           chromeOpen={navChromeOpen}
           onToggleChrome={() => setNavChromeOpen((open) => !open)}
           onToggleVoice={nav.toggleVoice}
