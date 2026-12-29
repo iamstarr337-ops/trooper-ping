@@ -59,6 +59,16 @@ import { placeNeedsNameLookup } from "@/lib/poiIcons";
 import { distanceKm } from "@/lib/geo";
 import { useCompass } from "@/hooks/useCompass";
 import { Layers, LocateFixed } from "lucide-react";
+import InviteFriendsCard from "./InviteFriendsCard";
+import EarlyReporterBanner from "./EarlyReporterBanner";
+import {
+  bannerWasDismissed,
+  dismissBanner,
+  inviteUrlForCode,
+  readStoredRef,
+  shareInviteLink,
+  storeRef,
+} from "@/lib/inviteShare";
 
 const MapView = dynamic(() => import("./MapView"), {
   ssr: false,
@@ -85,6 +95,12 @@ export default function TrooperPingApp() {
   const [nearbyCount, setNearbyCount] = useState(0);
   const [activeCount, setActiveCount] = useState(0);
   const [subscribed, setSubscribed] = useState(false);
+  const [stripeSubscribed, setStripeSubscribed] = useState(false);
+  const [grantExpiresAt, setGrantExpiresAt] = useState<string | null>(null);
+  const [inviteCode, setInviteCode] = useState<string | null>(null);
+  const [earlyReporterRemaining, setEarlyReporterRemaining] = useState(100);
+  const [earlyBannerVisible, setEarlyBannerVisible] = useState(false);
+  const [invitePromptOpen, setInvitePromptOpen] = useState(false);
   const [meLoaded, setMeLoaded] = useState(false);
   const [pinDrop, setPinDrop] = useState(false);
   const [pin, setPin] = useState<{ lat: number; lng: number } | null>(null);
@@ -283,11 +299,21 @@ export default function TrooperPingApp() {
       const res = await fetch("/api/me");
       if (!res.ok) throw new Error("me failed");
       const data = await res.json();
-      setSubscribed(Boolean(data.subscribed));
+      const isSub = Boolean(data.subscribed);
+      setSubscribed(isSub);
+      setStripeSubscribed(Boolean(data.stripeSubscribed));
+      setGrantExpiresAt(
+        typeof data.grantExpiresAt === "string" ? data.grantExpiresAt : null
+      );
+      setInviteCode(typeof data.inviteCode === "string" ? data.inviteCode : null);
+      if (Number.isFinite(data.earlyReporterRemaining)) {
+        setEarlyReporterRemaining(Number(data.earlyReporterRemaining));
+      }
       setMeLoaded(true);
-      return Boolean(data.subscribed);
+      return isSub;
     } catch {
       setSubscribed(false);
+      setStripeSubscribed(false);
       setMeLoaded(true);
       return false;
     }
@@ -430,6 +456,22 @@ export default function TrooperPingApp() {
       const params = new URLSearchParams(window.location.search);
       const checkout = params.get("checkout");
       const sessionId = params.get("session_id");
+      const refParam = params.get("ref");
+      const storedRef = readStoredRef();
+      const incomingRef = (refParam || storedRef || "").trim();
+      if (incomingRef) {
+        storeRef(incomingRef);
+        try {
+          await fetch("/api/growth/ref", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ ref: incomingRef }),
+          });
+        } catch {
+          /* referrer is best-effort */
+        }
+      }
+      setEarlyBannerVisible(!bannerWasDismissed());
 
       if (checkout === "success" && sessionId) {
         try {
@@ -453,6 +495,8 @@ export default function TrooperPingApp() {
         window.history.replaceState({}, "", "/");
       } else if (checkout === "cancel") {
         showToast("Checkout canceled");
+        window.history.replaceState({}, "", "/");
+      } else if (refParam) {
         window.history.replaceState({}, "", "/");
       }
 
@@ -599,6 +643,30 @@ export default function TrooperPingApp() {
     }
   }
 
+  async function handleInviteFriends() {
+    let code = inviteCode;
+    if (!code) {
+      try {
+        const res = await fetch("/api/me");
+        const data = await res.json().catch(() => ({}));
+        if (typeof data.inviteCode === "string") {
+          code = data.inviteCode;
+          setInviteCode(code);
+        }
+      } catch {
+        /* fall through */
+      }
+    }
+    if (!code) {
+      showToast("Could not create invite link");
+      return;
+    }
+    const result = await shareInviteLink(inviteUrlForCode(code));
+    if (result === "copied") showToast("Invite link copied");
+    else if (result === "failed") showToast("Could not share invite link");
+    setInvitePromptOpen(false);
+  }
+
   async function openBillingPortal() {
     try {
       const res = await fetch("/api/billing-portal", { method: "POST" });
@@ -630,6 +698,7 @@ export default function TrooperPingApp() {
         type: data.type,
         note: data.note,
         anonymous: data.anonymous,
+        ref: readStoredRef() || undefined,
       }),
     });
     if (res.status === 429) {
@@ -642,15 +711,23 @@ export default function TrooperPingApp() {
       const j = await res.json().catch(() => ({}));
       throw new Error(j.error || "Report failed");
     }
+    const posted = await res.json().catch(() => ({}));
     showToast(
       `${data.type === "speed_check" ? "Speed check dropped" : "Trooper pin dropped"} · ${data.label}`
     );
-    if (!subscribed) {
+    const granted = Boolean(posted?.growth?.earlyReporterGranted);
+    const isSub = await refreshMe();
+    if (granted) {
+      window.setTimeout(() => {
+        showToast("You got 30 days of Pro free");
+      }, 3400);
+    } else if (!isSub) {
       window.setTimeout(() => {
         showToast("Unlock live locations with Pro ($5.99/mo)");
       }, 3400);
     }
-    await fetchPings(data.lat, data.lng, subscribed);
+    setInvitePromptOpen(true);
+    await fetchPings(data.lat, data.lng, isSub);
   }
 
   async function handleFlag(id: string) {
@@ -1212,6 +1289,18 @@ export default function TrooperPingApp() {
               </div>
             </div>
           )}
+          {earlyBannerVisible &&
+            meLoaded &&
+            !subscribed &&
+            earlyReporterRemaining > 0 && (
+              <EarlyReporterBanner
+                remaining={earlyReporterRemaining}
+                onDismiss={() => {
+                  dismissBanner();
+                  setEarlyBannerVisible(false);
+                }}
+              />
+            )}
         </div>
       )}
 
@@ -1417,6 +1506,8 @@ export default function TrooperPingApp() {
         voiceEnabled={proximity.voiceEnabled}
         onToggleVoice={proximity.toggleVoice}
         subscribed={subscribed}
+        stripeSubscribed={stripeSubscribed}
+        grantExpiresAt={grantExpiresAt}
         nearbyCount={nearbyCount > 0 ? nearbyCount : activeCount}
         pings={subscribed ? pings : []}
         origin={origin}
@@ -1426,6 +1517,17 @@ export default function TrooperPingApp() {
           setPaywallOpen(true);
         }}
         onManageBilling={() => void openBillingPortal()}
+        onInviteFriends={() => {
+          setLayersOpen(false);
+          void handleInviteFriends();
+        }}
+      />
+
+      <InviteFriendsCard
+        open={invitePromptOpen && !pinDrop && !navLive}
+        inviteUrl={inviteCode ? inviteUrlForCode(inviteCode) : null}
+        onInvite={() => void handleInviteFriends()}
+        onClose={() => setInvitePromptOpen(false)}
       />
 
       {!pinDrop && !navOpen && (selectedPing || selectedCamera) && (

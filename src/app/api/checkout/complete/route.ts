@@ -10,6 +10,8 @@ import {
   SubStatus,
   upsertSubscriber,
 } from "@/lib/subscribers";
+import { readDeviceIdFromCookies } from "@/lib/device";
+import { linkCustomerToDevice } from "@/lib/growth";
 
 export async function POST(req: NextRequest) {
   if (!stripeConfigured()) {
@@ -80,6 +82,11 @@ export async function POST(req: NextRequest) {
       priceId: priceIdVal,
       updatedAt: new Date().toISOString(),
     });
+
+    const deviceId = readDeviceIdFromCookies();
+    if (deviceId) {
+      linkCustomerToDevice(deviceId, customerId);
+    }
 
     const subscribed = isActiveStatus(status);
     const res = NextResponse.json({
