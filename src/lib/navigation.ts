@@ -1,5 +1,7 @@
 /** Normalized driving routes. Shared by the routing proxy and the map UI. */
 
+import { flattenMapboxMaxspeedMph } from "@/lib/speedLimit";
+
 export const NAV_USER_AGENT =
   "TrooperPing/1.0 (driving navigation; +https://trooperping.com; support@trooperping.com)";
 
@@ -49,6 +51,11 @@ export interface NavRoute {
     coordinates: [number, number][];
   };
   steps: NavStep[];
+  /**
+   * Posted limit in mph for each geometry edge (coordinates.length - 1).
+   * `null` means unknown or unlimited — never guessed.
+   */
+  speedLimitMph?: Array<number | null>;
 }
 
 export interface NavRoutePayload {
@@ -78,6 +85,7 @@ interface OsrmLeg {
   steps?: OsrmStep[];
   annotation?: {
     congestion?: unknown[];
+    maxspeed?: unknown[];
   };
 }
 
@@ -422,6 +430,7 @@ export function normalizeMapboxRoutes(payload: OsrmRouteResponse): NavRoute[] {
       coordinates,
       flattenCongestion(route)
     );
+    const speedLimitMph = flattenMapboxMaxspeedMph(route.legs);
     routes.push({
       id: String(routes.length),
       summary: routeSummary(route, steps),
@@ -433,6 +442,7 @@ export function normalizeMapboxRoutes(payload: OsrmRouteResponse): NavRoute[] {
       congestionSegments,
       geometry: { type: "LineString", coordinates },
       steps,
+      speedLimitMph: speedLimitMph.length > 0 ? speedLimitMph : undefined,
     });
   }
   return routes;
@@ -447,6 +457,6 @@ export function mapboxDirectionsPath(
   return (
     `/directions/v5/mapbox/driving-traffic/${fromLng},${fromLat};${toLng},${toLat}` +
     "?geometries=geojson&steps=true&overview=full&alternatives=true" +
-    "&annotations=congestion,duration,distance&banner_instructions=true&voice_instructions=true"
+    "&annotations=congestion,duration,distance,maxspeed&banner_instructions=true&voice_instructions=true"
   );
 }

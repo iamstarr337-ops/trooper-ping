@@ -49,13 +49,16 @@ export default function PrivacyPage() {
             Location
           </h3>
           <p>
-            If you use locate-me, the map, or the in-app speedometer, we may
-            process <strong>precise or approximate location</strong> (and
-            derived GPS speed) from your device with your permission — to center
-            the map, show nearby sightings, estimate mph, or attach a location
-            to a report you submit. Speed is a GPS estimate only, not a
-            certified speedometer. You can deny location permission in your
-            browser or device settings; some features may not work without it.
+            If you use locate-me, the map, the in-app speedometer, or posted
+            speed-limit display, we may process <strong>precise or approximate
+            location</strong> (and derived GPS speed) from your device with
+            your permission — to center the map, show nearby sightings, estimate
+            mph, look up a posted limit for the current road, or attach a
+            location to a report you submit. Idle speed-limit lookups send
+            coordinates to OpenStreetMap Overpass. Speed and posted limits are
+            estimates only, not a certified speedometer or a substitute for
+            road signs. You can deny location permission in your browser or
+            device settings; some features may not work without it.
           </p>
 
           <h3 className="text-zinc-100 font-semibold pt-2">
