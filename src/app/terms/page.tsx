@@ -86,6 +86,13 @@ export default function TermsPage() {
             periods except where required by applicable law. If you have a
             billing dispute, please raise it with support first.
           </p>
+          <p>
+            Promotional Pro access — including invite rewards and the first-100
+            reporters offer — is a time-limited courtesy, needs no card, is not
+            a paid subscription, and may change or end. Self-referrals and
+            duplicate claims may be denied. When a grant expires, access returns
+            to Lite unless a Stripe subscription is active.
+          </p>
 
           <h3 className="text-zinc-100 font-semibold pt-2">Contact</h3>
           <p>

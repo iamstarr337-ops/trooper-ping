@@ -4,6 +4,16 @@ import { distanceKm, isValidLatLng } from "@/lib/geo";
 import { rateLimit } from "@/lib/rateLimit";
 import { getSessionFromCookies } from "@/lib/session";
 import {
+  attachDeviceCookie,
+  readRefFromCookies,
+  resolveDeviceId,
+} from "@/lib/device";
+import {
+  activeGrantExpiresAt,
+  ensureGrowthUser,
+  recordFirstPing,
+} from "@/lib/growth";
+import {
   attachReporterCookie,
   resolveReporterIdentity,
 } from "@/lib/reporter";
@@ -48,7 +58,14 @@ export async function GET(req: NextRequest) {
     );
   }
 
-  const { subscribed } = getSessionFromCookies();
+  const { deviceId, minted } = resolveDeviceId();
+  ensureGrowthUser(deviceId);
+  const access = getSessionFromCookies();
+  const grantExpiresAt = activeGrantExpiresAt({
+    deviceId,
+    customerId: access.session?.customerId,
+  });
+  const subscribed = access.stripeSubscribed || Boolean(grantExpiresAt);
   const active = getActivePings();
   const nearby = active.filter(
     (p) => distanceKm(lat, lng, p.lat, p.lng) <= radiusKm
@@ -58,7 +75,7 @@ export async function GET(req: NextRequest) {
   const noStore = { headers: { "Cache-Control": "private, no-store" } };
 
   if (!subscribed) {
-    return NextResponse.json(
+    const res = NextResponse.json(
       {
         gated: true,
         pings: [],
@@ -68,9 +85,11 @@ export async function GET(req: NextRequest) {
       },
       noStore
     );
+    attachDeviceCookie(res, deviceId, minted);
+    return res;
   }
 
-  return NextResponse.json(
+  const res = NextResponse.json(
     {
       gated: false,
       pings: nearby,
@@ -81,6 +100,8 @@ export async function GET(req: NextRequest) {
     },
     noStore
   );
+  attachDeviceCookie(res, deviceId, minted);
+  return res;
 }
 
 export async function POST(req: NextRequest) {
@@ -90,13 +111,12 @@ export async function POST(req: NextRequest) {
   const hourLimit = rateLimit(`post-user-hour:${identity.reporterId}`, 8, 60 * 60_000);
   const rl = !ipLimit.ok ? ipLimit : !userLimit.ok ? userLimit : hourLimit;
   if (!rl.ok) {
-    return attachReporterCookie(
-      NextResponse.json(
-        { error: "rate_limited", retryAfterSec: rl.retryAfterSec },
-        { status: 429, headers: { "Retry-After": String(rl.retryAfterSec) } }
-      ),
-      identity
+    const res = NextResponse.json(
+      { error: "rate_limited", retryAfterSec: rl.retryAfterSec },
+      { status: 429, headers: { "Retry-After": String(rl.retryAfterSec) } }
     );
+    attachDeviceCookie(res, identity.deviceId, identity.deviceMinted);
+    return attachReporterCookie(res, identity);
   }
 
   let body: unknown;
@@ -132,29 +152,44 @@ export async function POST(req: NextRequest) {
     anonymous,
     reporterId: identity.reporterId,
   });
-  const { subscribed } = getSessionFromCookies();
+  const deviceId = identity.deviceId;
+  const minted = identity.deviceMinted;
+  const access = getSessionFromCookies();
+  const refFromBody = typeof b.ref === "string" ? b.ref : null;
+  const growth = recordFirstPing(deviceId, {
+    customerId: access.session?.customerId,
+    refCode: readRefFromCookies() || refFromBody,
+  });
+  const subscribed = access.stripeSubscribed || Boolean(growth.grantExpiresAt);
+
+  const growthPayload = {
+    firstPing: growth.firstPing,
+    earlyReporterGranted: growth.earlyReporterGranted,
+    grantExpiresAt: growth.grantExpiresAt,
+    earlyReporterRemaining: growth.earlyReporterRemaining,
+    subscribed,
+  };
 
   // Lite reporters get a confirmation without echoing coordinates back.
   if (!subscribed) {
-    return attachReporterCookie(
-      NextResponse.json(
-        {
-          ok: true,
-          ping: {
-            id: ping.id,
-            type: ping.type,
-            createdAt: ping.createdAt,
-            anonymous: ping.anonymous,
-          },
+    const res = NextResponse.json(
+      {
+        ok: true,
+        ping: {
+          id: ping.id,
+          type: ping.type,
+          createdAt: ping.createdAt,
+          anonymous: ping.anonymous,
         },
-        { status: 201 }
-      ),
-      identity
+        growth: growthPayload,
+      },
+      { status: 201 }
     );
+    attachDeviceCookie(res, deviceId, minted);
+    return attachReporterCookie(res, identity);
   }
 
-  return attachReporterCookie(
-    NextResponse.json({ ping }, { status: 201 }),
-    identity
-  );
+  const res = NextResponse.json({ ping, growth: growthPayload }, { status: 201 });
+  attachDeviceCookie(res, deviceId, minted);
+  return attachReporterCookie(res, identity);
 }

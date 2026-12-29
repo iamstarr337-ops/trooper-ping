@@ -3,6 +3,8 @@ import { buildHeatmap } from "@/lib/heatmap";
 import { isHeatmapFilter } from "@/lib/heatmapShared";
 import { rateLimit } from "@/lib/rateLimit";
 import { getSessionFromCookies } from "@/lib/session";
+import { attachDeviceCookie, resolveDeviceId } from "@/lib/device";
+import { activeGrantExpiresAt, ensureGrowthUser } from "@/lib/growth";
 
 function clientKey(req: NextRequest): string {
   const fwd = req.headers.get("x-forwarded-for");
@@ -29,14 +31,23 @@ export async function GET(req: NextRequest) {
   }
 
   const tz = searchParams.get("tz") || undefined;
-  const { subscribed } = getSessionFromCookies();
+  const { deviceId, minted } = resolveDeviceId();
+  ensureGrowthUser(deviceId);
+  const access = getSessionFromCookies();
+  const grantExpiresAt = activeGrantExpiresAt({
+    deviceId,
+    customerId: access.session?.customerId,
+  });
+  const subscribed = access.stripeSubscribed || Boolean(grantExpiresAt);
   const payload = buildHeatmap({
     filter: filterRaw,
     subscribed,
     timeZone: tz || undefined,
   });
 
-  return NextResponse.json(payload, {
+  const res = NextResponse.json(payload, {
     headers: { "Cache-Control": "private, no-store" },
   });
+  attachDeviceCookie(res, deviceId, minted);
+  return res;
 }

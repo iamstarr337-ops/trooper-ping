@@ -1,6 +1,7 @@
 import { randomUUID } from "crypto";
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
+import { resolveDeviceId } from "./device";
 import { getSessionFromCookies } from "./session";
 
 export const REPORTER_COOKIE = "tp_reporter";
@@ -12,6 +13,8 @@ export interface ReporterIdentity {
   /** Cookie value to persist for Lite / anonymous reporters. */
   cookieId: string;
   setCookie: boolean;
+  deviceId: string;
+  deviceMinted: boolean;
 }
 
 function cookieOptions() {
@@ -34,23 +37,34 @@ function readCookieId(): string | null {
 
 /**
  * Resolve a reporter key without exposing it on public ping payloads.
- * Pro sessions key off the Stripe customer; Lite uses a long-lived cookie.
+ * Stripe Pro keys off the customer id. Complimentary grants and Lite use
+ * the invite/growth device cookie so trust follows the same person.
  */
-export function resolveReporterIdentity(): ReporterIdentity {
+export function resolveReporterIdentity(device?: {
+  deviceId: string;
+  minted: boolean;
+}): ReporterIdentity {
   const existing = readCookieId();
   const cookieId = existing || randomUUID();
-  const { session, subscribed } = getSessionFromCookies();
-  if (subscribed && session?.customerId) {
+  const { deviceId, minted } = device ?? resolveDeviceId();
+  const access = getSessionFromCookies();
+
+  if (access.stripeSubscribed && access.session?.customerId) {
     return {
-      reporterId: `sub:${session.customerId}`,
+      reporterId: `sub:${access.session.customerId}`,
       cookieId,
       setCookie: !existing,
+      deviceId,
+      deviceMinted: minted,
     };
   }
+
   return {
-    reporterId: `anon:${cookieId}`,
+    reporterId: `device:${deviceId}`,
     cookieId,
     setCookie: !existing,
+    deviceId,
+    deviceMinted: minted,
   };
 }
 
@@ -67,8 +81,11 @@ export function attachReporterCookie(
 /** True when this voter is the same person who dropped the ping. */
 export function voterOwnsPing(
   reporterId: string | undefined,
-  voterCustomerId: string
+  voterId: string
 ): boolean {
-  if (!reporterId || !voterCustomerId) return false;
-  return reporterId === `sub:${voterCustomerId}`;
+  if (!reporterId || !voterId) return false;
+  if (reporterId === voterId) return true;
+  if (reporterId === `sub:${voterId}`) return true;
+  if (reporterId === `device:${voterId}`) return true;
+  return false;
 }

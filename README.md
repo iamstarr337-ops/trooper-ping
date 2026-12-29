@@ -22,7 +22,7 @@ Mobile-first map (MapLibre). Routing uses Mapbox live traffic when `MAPBOX_ACCES
 
 - Next.js 14 App Router + TypeScript + Tailwind
 - Stripe (`stripe` npm) for Checkout + Billing Portal
-- JSON file stores: `data/pings.json`, `data/subscribers.json`
+- JSON file stores: `data/pings.json`, `data/subscribers.json`, `data/growth.json`
 - httpOnly signed session cookie after successful Checkout
 
 ### API
@@ -35,8 +35,9 @@ Mobile-first map (MapLibre). Routing uses Mapbox live traffic when `MAPBOX_ACCES
 | `POST` | `/api/checkout` | Create Stripe Checkout Session (`mode: subscription`) |
 | `POST` | `/api/checkout/complete` | Exchange `session_id` → set session cookie |
 | `POST` | `/api/stripe/webhook` | `checkout.session.completed`, `customer.subscription.updated/deleted` |
-| `GET` | `/api/heatmap?filter=&tz=` | Aggregated hotspot cells. Lite: coarse/blurred. Pro: full detail. Filters: `now`, `weekday_nights`, `weekends`, `all`. |
-| `GET` | `/api/me` | `{ subscribed: boolean, trustedReporter?: boolean, … }` |
+| `GET` | `/api/heatmap?filter=&tz=` | Aggregated hotspot cells. Lite: coarse/blurred. Pro (Stripe or unexpired grant): full detail. Filters: `now`, `weekday_nights`, `weekends`, `all`. |
+| `GET` | `/api/me` | `{ subscribed: boolean, trustedReporter?: boolean, … }` including complimentary grant + invite code |
+| `POST` | `/api/growth/ref` | Persist first-touch invite `ref` for a new visitor |
 | `GET` | `/api/navigation/route?fromLat=&fromLng=&toLat=&toLng=` | Free driving routes. Mapbox `driving-traffic` when the server token is set and under the monthly cap; otherwise public OSRM. `{ routes, provider, trafficAware }` |
 | `GET` | `/api/navigation/status` | `{ provider, trafficAware, mapboxConfigured, month, used, cap, remaining }` — no secrets. |
 | `GET` | `/api/places/search?q=&lat=&lng=` | Place search: Mapbox Geocoding v6, then ArcGIS → Nominatim → Photon. `{ results: [...] }` |
@@ -131,6 +132,7 @@ Open [http://localhost:3000](http://localhost:3000).
 - Ping history (anonymized heatmap): `data/ping-history.json`
 - Reporter trust: `data/trust.json`
 - Subscribers: `data/subscribers.json` (keyed by Stripe customer id / email)
+- Growth / complimentary Pro: `data/growth.json` (device users, invite codes, time-limited grants)
 
 Do **not** commit real Stripe secrets or `.env.local`.
 

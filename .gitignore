@@ -37,10 +37,12 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
-# Runtime stores (re-seeded / rebuilt if missing)
+# Runtime stores on the Render disk at process.cwd()/data
+data/*.json
 data/pings.json
 data/subscribers.json
 data/mapbox-usage.json
+data/growth.json
 data/ping-history.json
 data/trust.json
 

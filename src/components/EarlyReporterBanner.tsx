@@ -1,0 +1,35 @@
+"use client";
+
+import { X } from "lucide-react";
+
+interface EarlyReporterBannerProps {
+  remaining: number;
+  onDismiss: () => void;
+}
+
+export default function EarlyReporterBanner({
+  remaining,
+  onDismiss,
+}: EarlyReporterBannerProps) {
+  return (
+    <div className="mt-2 flex justify-center px-3">
+      <div className="tp-glass pointer-events-auto flex max-w-[min(100%,22rem)] items-center gap-2 rounded-full py-1 pl-3 pr-1 shadow-lg">
+        <p className="min-w-0 text-[11px] font-semibold leading-snug text-zinc-100">
+          First 100 reporters get 30 days of Pro free
+          <span className="font-bold text-sky-300">
+            {" "}
+            · {remaining} left
+          </span>
+        </p>
+        <button
+          type="button"
+          aria-label="Dismiss early reporter offer"
+          onClick={onDismiss}
+          className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-zinc-400"
+        >
+          <X size={14} strokeWidth={2} aria-hidden />
+        </button>
+      </div>
+    </div>
+  );
+}
