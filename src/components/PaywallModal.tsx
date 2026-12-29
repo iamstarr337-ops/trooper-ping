@@ -9,6 +9,7 @@ interface PaywallModalProps {
   onSubscribe: () => void;
   busy?: boolean;
   error?: string | null;
+  socialProofLine?: string | null;
 }
 
 export default function PaywallModal({
@@ -17,6 +18,7 @@ export default function PaywallModal({
   onSubscribe,
   busy,
   error,
+  socialProofLine,
 }: PaywallModalProps) {
   if (!open) return null;
 
@@ -62,6 +64,12 @@ export default function PaywallModal({
           {CAMERA_STATE_COUNT}-state DOT cameras, and reporting. Pro adds live trooper pins,
           exact distances, and real-time alerts.
         </p>
+
+        {socialProofLine ? (
+          <p className="mb-4 text-center text-[12px] font-semibold text-zinc-300">
+            {socialProofLine}
+          </p>
+        ) : null}
 
         <div className="mb-4 grid gap-3">
           <div className="rounded-2xl border border-white/10 bg-black/20 px-4 py-3">

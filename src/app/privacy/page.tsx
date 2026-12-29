@@ -60,6 +60,12 @@ export default function PrivacyPage() {
             road signs. You can deny location permission in your browser or
             device settings; some features may not work without it.
           </p>
+          <p>
+            While the app is open and visible, we may send a coarse location
+            (rounded to about 1 km) with a device cookie so we can count how
+            many drivers are active nearby. Those heartbeats expire after about
+            15 minutes and are not shown as individual pins.
+          </p>
 
           <h3 className="text-zinc-100 font-semibold pt-2">
             Account &amp; session

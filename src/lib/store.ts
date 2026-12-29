@@ -47,6 +47,7 @@ function seedPings(): Ping[] {
     confirmations: 0,
     goneVotes: 0,
     anonymous: true,
+    demo: true,
   });
 
   return [
@@ -82,6 +83,7 @@ function normalizePing(raw: Partial<Ping> & { id?: string }): Ping | null {
       : 0,
     goneVotes: Number.isFinite(raw.goneVotes) ? Number(raw.goneVotes) : 0,
     anonymous: raw.anonymous !== false,
+    demo: raw.demo === true ? true : undefined,
     voteIds: {
       still: Array.isArray(raw.voteIds?.still)
         ? raw.voteIds!.still.filter((id) => typeof id === "string")
@@ -118,6 +120,7 @@ export function toPublicPing(ping: Ping): Ping {
   delete publicPing.voteIds;
   delete publicPing.reporterId;
   delete publicPing.trustTier;
+  delete publicPing.demo;
   publicPing.alertReady = pingAlertReady(normalized);
   return publicPing;
 }
@@ -201,6 +204,18 @@ function loadActivePings(): Ping[] {
 /** All currently visible pings (not expired, not hidden by flags or gone votes). */
 export function getActivePings(): Ping[] {
   return loadActivePings().map(toPublicPing);
+}
+
+/**
+ * Live pings still on disk after expiry prune, including flagged/hidden ones.
+ * Used for honest report counts; demo seeds stay marked.
+ */
+export function getStoredPingsForStats(): Ping[] {
+  let pings = ensureStore();
+  const before = pings.length;
+  pings = prune(pings);
+  if (pings.length !== before) writeAll(pings);
+  return pings;
 }
 
 export function createPing(input: {

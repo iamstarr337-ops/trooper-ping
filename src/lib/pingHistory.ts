@@ -14,6 +14,8 @@ export interface HistoryPing {
   lng: number;
   type: PingType;
   createdAt: string;
+  /** Local demo/seed row. Never counted in public social-proof stats. */
+  demo?: boolean;
 }
 
 function seedHistory(): HistoryPing[] {
@@ -44,6 +46,7 @@ function seedHistory(): HistoryPing[] {
         lng: lng + ((day % 5) - 2) * 0.004,
         type,
         createdAt: created.toISOString(),
+        demo: true,
       });
     }
   }
@@ -62,6 +65,7 @@ function normalizeHistory(raw: unknown): HistoryPing | null {
     lng: item.lng as number,
     type,
     createdAt,
+    demo: item.demo === true ? true : undefined,
   };
 }
 
@@ -115,7 +119,9 @@ export function getPingHistory(): HistoryPing[] {
   return ensureHistory();
 }
 
-export function archivePings(pings: Array<Pick<Ping, "lat" | "lng" | "type" | "createdAt">>): void {
+export function archivePings(
+  pings: Array<Pick<Ping, "lat" | "lng" | "type" | "createdAt" | "demo">>
+): void {
   if (pings.length === 0) return;
   const history = ensureHistory();
   for (const ping of pings) {
@@ -125,6 +131,7 @@ export function archivePings(pings: Array<Pick<Ping, "lat" | "lng" | "type" | "c
       lng: ping.lng,
       type: isPingType(ping.type) ? ping.type : "parked",
       createdAt: ping.createdAt,
+      demo: ping.demo === true ? true : undefined,
     });
   }
   writeAll(pruneHistory(history));

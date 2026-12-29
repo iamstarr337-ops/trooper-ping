@@ -37,6 +37,9 @@ import { useKeyboardInset } from "@/hooks/useKeyboardInset";
 import type { PingType, PingVote } from "@/lib/types";
 import type { PinAnchor } from "./MapView";
 import PaywallModal from "./PaywallModal";
+import SocialProofPill from "./SocialProofPill";
+import { useSocialProof } from "@/hooks/useSocialProof";
+import { paywallSocialProofLine } from "@/lib/socialProof";
 import FeatureCard from "./FeatureCard";
 import PlaceCard, { type PlaceDriveInfo } from "./PlaceCard";
 import MapSearchDock from "./MapSearchDock";
@@ -1093,6 +1096,14 @@ export default function TrooperPingApp() {
   }, [nav.destination]);
 
   const origin = userPos || center;
+  const statsPos = useMemo(
+    () => ({
+      lat: Math.round(origin.lat * 100) / 100,
+      lng: Math.round(origin.lng * 100) / 100,
+    }),
+    [origin.lat, origin.lng]
+  );
+  const socialStats = useSocialProof({ userPos, statsPos });
   const selectedDistance = useMemo(() => {
     const target = selectedPing || selectedCamera || selectedPlace;
     if (!target || !origin) return null;
@@ -1330,6 +1341,7 @@ export default function TrooperPingApp() {
               <SpeedLimitSign mph={postedLimitMph} compact />
             )}
           </div>
+          <SocialProofPill stats={socialStats} />
           {toast && (
             <div className="mt-2 flex justify-center px-4 pointer-events-none">
               <div className="rounded-full bg-zinc-100 px-4 py-2 text-sm font-medium text-zinc-900 shadow-xl">
@@ -1411,7 +1423,7 @@ export default function TrooperPingApp() {
       )}
 
       {heatmapEnabled && heatmap.sparse && !pinDrop && !layersOpen && (
-        <div className="pointer-events-none absolute left-1/2 top-[calc(var(--tp-safe-top)+3.4rem)] z-20 -translate-x-1/2 px-3">
+        <div className="pointer-events-none absolute left-1/2 top-[calc(var(--tp-safe-top)+4.7rem)] z-20 -translate-x-1/2 px-3">
           <p className="rounded-full bg-zinc-950/80 px-3 py-1.5 text-[11px] font-bold text-amber-100 shadow-lg">
             Not enough reports yet
           </p>
@@ -1703,6 +1715,7 @@ export default function TrooperPingApp() {
         onSubscribe={startCheckout}
         busy={checkoutBusy}
         error={checkoutError}
+        socialProofLine={paywallSocialProofLine(socialStats)}
       />
     </div>
   );
