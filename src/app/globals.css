@@ -179,7 +179,7 @@ body {
   z-index: 28;
   left: max(12px, var(--tp-safe-left));
   right: max(12px, var(--tp-safe-right));
-  top: calc(var(--tp-safe-top) + 3.4rem);
+  top: calc(var(--tp-safe-top) + 4.7rem);
   max-width: 26rem;
   pointer-events: none;
 }
@@ -197,7 +197,7 @@ body {
 
 @media (max-height: 520px) {
   .tp-alert-card {
-    top: calc(var(--tp-safe-top) + 3.1rem);
+    top: calc(var(--tp-safe-top) + 4.4rem);
     right: calc(64px + var(--tp-safe-right));
   }
 }
@@ -206,7 +206,7 @@ body {
   position: absolute;
   z-index: 35;
   left: max(12px, var(--tp-safe-left));
-  top: calc(var(--tp-safe-top) + 3.35rem);
+  top: calc(var(--tp-safe-top) + 4.65rem);
   max-width: min(20.5rem, calc(100% - 5.5rem));
   pointer-events: auto;
 }

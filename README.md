@@ -37,6 +37,8 @@ Mobile-first map (MapLibre). Routing uses Mapbox live traffic when `MAPBOX_ACCES
 | `POST` | `/api/stripe/webhook` | `checkout.session.completed`, `customer.subscription.updated/deleted` |
 | `GET` | `/api/heatmap?filter=&tz=` | Aggregated hotspot cells. Lite: coarse/blurred. Pro (Stripe or unexpired grant): full detail. Filters: `now`, `weekday_nights`, `weekends`, `all`. |
 | `GET` | `/api/me` | `{ subscribed: boolean, trustedReporter?: boolean, … }` including complimentary grant + invite code |
+| `POST` | `/api/presence` | Coarse heartbeat (`lat`/`lng` rounded to ~1 km) keyed by the `tp_device` cookie. Active = seen in the last 15 min. |
+| `GET` | `/api/stats?lat=&lng=` | `{ activeNearby, reportsLast7Days, cameraStates }` from real presence + ping data. Cached ~30s. |
 | `POST` | `/api/growth/ref` | Persist first-touch invite `ref` for a new visitor |
 | `GET` | `/api/navigation/route?fromLat=&fromLng=&toLat=&toLng=` | Free driving routes. Mapbox `driving-traffic` when the server token is set and under the monthly cap; otherwise public OSRM. Mapbox responses include per-segment posted limits from `annotations=maxspeed`. `{ routes, provider, trafficAware }` |
 | `GET` | `/api/navigation/status` | `{ provider, trafficAware, mapboxConfigured, month, used, cap, remaining }` — no secrets. |
@@ -134,6 +136,7 @@ Open [http://localhost:3000](http://localhost:3000).
 - Reporter trust: `data/trust.json`
 - Subscribers: `data/subscribers.json` (keyed by Stripe customer id / email)
 - Growth / complimentary Pro: `data/growth.json` (device users, invite codes, time-limited grants)
+- Presence heartbeats: `data/presence.json` (device id + coarse location, pruned after 15 min)
 
 Do **not** commit real Stripe secrets or `.env.local`.
 

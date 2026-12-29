@@ -15,6 +15,11 @@ export interface Ping {
   confirmations: number;
   goneVotes: number;
   anonymous: boolean;
+  /**
+   * Local demo/seed ping. Never counted in public social-proof stats.
+   * Stripped before any API response.
+   */
+  demo?: boolean;
   /** Server-only voter ids. Stripped before any API response. */
   voteIds?: {
     still?: string[];
