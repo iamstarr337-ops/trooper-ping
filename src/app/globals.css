@@ -406,18 +406,29 @@ body {
 .tp-wx-chip,
 .tp-wx-card {
   --tp-wx-radius: 26px;
+  --tp-wx-hairline: 1px;
   position: relative;
   overflow: hidden;
   isolation: isolate;
   border-radius: var(--tp-wx-radius);
   clip-path: inset(0 round var(--tp-wx-radius));
   color: #fff;
-  background: linear-gradient(160deg, #06123a 0%, #0b2a7a 100%);
+  background: linear-gradient(
+    160deg,
+    #06123a 0%,
+    #08184a 24%,
+    #0a2160 52%,
+    #0b2a7a 78%,
+    #0c3188 100%
+  );
   box-shadow:
-    0 0 0 1px rgba(58, 123, 255, 0.35),
-    0 0 18px rgba(58, 123, 255, 0.28),
-    inset 0 1px 0 rgba(255, 255, 255, 0.28),
-    0 10px 24px rgba(0, 0, 0, 0.32);
+    0 0 0 var(--tp-wx-hairline) rgba(90, 150, 255, 0.55),
+    0 1px 2px rgba(0, 0, 0, 0.28),
+    0 8px 18px rgba(4, 12, 40, 0.34),
+    0 18px 36px rgba(0, 0, 0, 0.22),
+    inset 0 1px 0 rgba(255, 255, 255, 0.34);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
 .tp-wx-chip {
@@ -427,7 +438,14 @@ body {
   border: 0;
   appearance: none;
   -webkit-appearance: none;
-  background: linear-gradient(160deg, #06123a 0%, #0b2a7a 100%);
+  background: linear-gradient(
+    160deg,
+    #06123a 0%,
+    #08184a 24%,
+    #0a2160 52%,
+    #0b2a7a 78%,
+    #0c3188 100%
+  );
   text-align: left;
 }
 
@@ -455,12 +473,12 @@ body {
 .tp-wx-disc {
   position: absolute;
   border-radius: 999px;
-  opacity: 0.78;
+  opacity: 0.82;
   will-change: transform;
   transform: translate3d(0, 0, 0);
   box-shadow:
-    0 0 0 1px #3a7bff,
-    0 0 8px rgba(58, 123, 255, 0.55),
+    0 0 0 var(--tp-wx-hairline, 1px) #3a7bff,
+    0 0 10px rgba(58, 123, 255, 0.42),
     inset 0 10px 18px rgba(255, 255, 255, 0.16),
     inset 0 -14px 22px rgba(0, 0, 0, 0.28);
 }
@@ -471,8 +489,9 @@ body {
   left: -46%;
   bottom: -52%;
   background:
-    radial-gradient(circle at 32% 28%, rgba(255, 255, 255, 0.2), transparent 46%),
-    linear-gradient(150deg, #00d1c1 0%, #0e5e5a 100%);
+    radial-gradient(circle at 32% 28%, rgba(255, 255, 255, 0.28) 0%, rgba(255, 255, 255, 0.08) 28%, transparent 52%),
+    radial-gradient(circle at 70% 78%, rgba(0, 0, 0, 0.22) 0%, transparent 48%),
+    linear-gradient(150deg, #3adfd2 0%, #00d1c1 34%, #14958c 68%, #0e5e5a 100%);
   animation: tp-wx-disc-teal 18s ease-in-out infinite;
 }
 
@@ -482,8 +501,9 @@ body {
   right: -42%;
   top: -50%;
   background:
-    radial-gradient(circle at 68% 30%, rgba(255, 255, 255, 0.22), transparent 44%),
-    linear-gradient(200deg, #8ea2f0 0%, #4a5fc8 100%);
+    radial-gradient(circle at 68% 30%, rgba(255, 255, 255, 0.3) 0%, rgba(255, 255, 255, 0.08) 30%, transparent 54%),
+    radial-gradient(circle at 28% 76%, rgba(20, 28, 80, 0.24) 0%, transparent 50%),
+    linear-gradient(200deg, #b7c4f7 0%, #8ea2f0 32%, #6b7ee0 66%, #4a5fc8 100%);
   animation: tp-wx-disc-peri 20s ease-in-out infinite;
 }
 
@@ -550,10 +570,17 @@ body {
 
 .tp-wx-warning.tp-wx-chip,
 .tp-wx-warning.tp-wx-card {
-  background: linear-gradient(160deg, #3f0a16 0%, #7f1d1d 100%);
+  background: linear-gradient(
+    160deg,
+    #3f0a16 0%,
+    #5a1020 36%,
+    #7f1d1d 72%,
+    #9f1239 100%
+  );
   box-shadow:
-    0 0 18px rgba(225, 29, 72, 0.5),
-    0 10px 24px rgba(0, 0, 0, 0.32);
+    0 0 0 var(--tp-wx-hairline, 1px) rgba(251, 113, 133, 0.55),
+    0 8px 18px rgba(80, 8, 24, 0.36),
+    0 18px 36px rgba(0, 0, 0, 0.22);
 }
 
 .tp-wx-watch .tp-wx-disc-teal {
@@ -570,10 +597,17 @@ body {
 
 .tp-wx-watch.tp-wx-chip,
 .tp-wx-watch.tp-wx-card {
-  background: linear-gradient(160deg, #3b2508 0%, #78350f 100%);
+  background: linear-gradient(
+    160deg,
+    #3b2508 0%,
+    #5a340c 36%,
+    #78350f 72%,
+    #92400e 100%
+  );
   box-shadow:
-    0 0 16px rgba(245, 158, 11, 0.42),
-    0 10px 24px rgba(0, 0, 0, 0.32);
+    0 0 0 var(--tp-wx-hairline, 1px) rgba(251, 191, 36, 0.5),
+    0 8px 18px rgba(80, 40, 8, 0.34),
+    0 18px 36px rgba(0, 0, 0, 0.22);
 }
 
 .tp-wx-grain {
@@ -581,10 +615,11 @@ body {
   inset: 0;
   width: 100%;
   height: 100%;
-  opacity: 0.14;
+  opacity: 0.055;
   mix-blend-mode: overlay;
   border-radius: inherit;
   overflow: hidden;
+  pointer-events: none;
 }
 
 .tp-wx-glass {
@@ -596,12 +631,17 @@ body {
   padding: 8px 12px 8px 10px;
   border-radius: inherit;
   overflow: hidden;
-  background: rgba(6, 18, 58, 0.18);
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  backdrop-filter: blur(10px) saturate(1.25);
-  -webkit-backdrop-filter: blur(10px) saturate(1.25);
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.1) 0%,
+    rgba(6, 18, 58, 0.16) 48%,
+    rgba(6, 18, 58, 0.22) 100%
+  );
+  border: var(--tp-wx-hairline, 1px) solid rgba(255, 255, 255, 0.22);
+  backdrop-filter: blur(18px) saturate(1.45);
+  -webkit-backdrop-filter: blur(18px) saturate(1.45);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.38),
+    inset 0 1px 0 rgba(255, 255, 255, 0.42),
     inset 0 -1px 0 rgba(255, 255, 255, 0.06);
 }
 
@@ -628,7 +668,7 @@ body {
 .tp-wx-glyph {
   display: block;
   flex: 0 0 auto;
-  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.35));
+  overflow: visible;
 }
 
 .tp-wx-copy {
@@ -640,31 +680,32 @@ body {
 }
 
 .tp-wx-temp,
-.tp-wx-cond {
+.tp-wx-cond,
+.tp-wx-range,
+.tp-wx-hours,
+.tp-wx-alert {
   font-family:
-    -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
-  color: rgba(225, 232, 255, 0.78);
-  background-image: linear-gradient(
-    180deg,
-    rgba(225, 232, 255, 0.85) 0%,
-    rgba(225, 232, 255, 0.7) 100%
-  );
-  -webkit-background-clip: text;
-  background-clip: text;
-  -webkit-text-fill-color: rgba(225, 232, 255, 0.78);
-  -webkit-text-stroke: 1px rgba(240, 244, 255, 0.42);
-  paint-order: stroke fill;
+    -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text",
+    "Segoe UI", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: geometricPrecision;
+}
+
+.tp-wx-temp,
+.tp-wx-cond {
+  color: rgba(232, 238, 255, 0.9);
   text-shadow:
-    0 -0.5px 0 rgba(255, 255, 255, 0.5),
-    0 2px 12px rgba(10, 30, 110, 0.45);
+    0 0.5px 0 rgba(255, 255, 255, 0.28),
+    0 2px 10px rgba(10, 30, 110, 0.38);
 }
 
 .tp-wx-temp {
   font-variant-numeric: tabular-nums;
-  font-weight: 300;
+  font-weight: 200;
   font-size: 28px;
   line-height: 0.95;
-  letter-spacing: -0.05em;
+  letter-spacing: -0.045em;
 }
 
 .tp-wx-temp-lg {
@@ -783,13 +824,28 @@ body {
   0%,
   100% {
     box-shadow:
+      0 0 0 var(--tp-wx-hairline, 1px) rgba(251, 113, 133, 0.5),
       0 0 16px rgba(225, 29, 72, 0.45),
       0 10px 24px rgba(0, 0, 0, 0.28);
   }
   50% {
     box-shadow:
+      0 0 0 var(--tp-wx-hairline, 1px) rgba(254, 202, 202, 0.7),
       0 0 26px rgba(225, 29, 72, 0.8),
       0 10px 24px rgba(0, 0, 0, 0.28);
+  }
+}
+
+@media (-webkit-min-device-pixel-ratio: 2), (min-resolution: 192dpi) {
+  .tp-wx-chip,
+  .tp-wx-card,
+  .tp-wx-disc,
+  .tp-wx-glass {
+    --tp-wx-hairline: 0.5px;
+  }
+
+  .tp-wx-glass {
+    border-width: 0.5px;
   }
 }
 

@@ -31,6 +31,9 @@ function ConditionGlyph({
       viewBox="0 0 32 32"
       aria-hidden
       className="tp-wx-glyph"
+      shapeRendering="geometricPrecision"
+      strokeLinecap="round"
+      strokeLinejoin="round"
     >
       {alert ? (
         <>
@@ -159,21 +162,56 @@ function clearWeatherLayoutVars() {
 }
 
 function Discs({ grainId }: { grainId: string }) {
+  const grainRef = useRef<SVGSVGElement>(null);
+
+  useLayoutEffect(() => {
+    const svg = grainRef.current;
+    const parent = svg?.parentElement;
+    if (!svg || !parent) return;
+
+    const paint = () => {
+      const dpr = Math.min(window.devicePixelRatio || 1, 3);
+      const width = Math.max(1, Math.round(parent.clientWidth * dpr));
+      const height = Math.max(1, Math.round(parent.clientHeight * dpr));
+      svg.setAttribute("width", String(width));
+      svg.setAttribute("height", String(height));
+      svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
+    };
+
+    paint();
+    const observer = new ResizeObserver(paint);
+    observer.observe(parent);
+    return () => observer.disconnect();
+  }, []);
+
   return (
     <span className="tp-wx-scene" aria-hidden>
       <span className="tp-wx-disc tp-wx-disc-teal" />
       <span className="tp-wx-disc tp-wx-disc-peri" />
-      <svg className="tp-wx-grain" aria-hidden>
-        <filter id={grainId} x="0" y="0" width="100%" height="100%">
+      <svg
+        ref={grainRef}
+        className="tp-wx-grain"
+        aria-hidden
+        preserveAspectRatio="none"
+      >
+        <filter
+          id={grainId}
+          x="0"
+          y="0"
+          width="100%"
+          height="100%"
+          filterUnits="objectBoundingBox"
+          colorInterpolationFilters="sRGB"
+        >
           <feTurbulence
             type="fractalNoise"
-            baseFrequency="0.85"
-            numOctaves="2"
+            baseFrequency="1.85"
+            numOctaves="3"
             stitchTiles="stitch"
           />
           <feColorMatrix type="saturate" values="0" />
         </filter>
-        <rect width="100%" height="100%" rx="999" ry="999" filter={`url(#${grainId})`} />
+        <rect width="100%" height="100%" filter={`url(#${grainId})`} />
       </svg>
     </span>
   );
