@@ -2,7 +2,7 @@
 
 Crowdsourced live highway **state-trooper / LEO** sightings for US drivers.
 
-Mobile-first map (MapLibre). Routing uses Mapbox live traffic when `MAPBOX_ACCESS_TOKEN` is set on the server, and falls back to public OSRM. Place search prefers Mapbox Geocoding v6, then ArcGIS → Nominatim → Photon.
+Mobile-first map (MapLibre). Routing uses Mapbox live traffic when `MAPBOX_ACCESS_TOKEN` is set on the server, and falls back to public OSRM. Place search prefers Mapbox Geocoding v6, then ArcGIS → Nominatim → Photon. Optional 3D buildings and free AWS Terrain Tiles are available from the 2D/3D control. Street-level photos use Mapillary when `MAPILLARY_ACCESS_TOKEN` is set.
 
 **Lite (Free)** includes the full interactive map, live-traffic navigation and alternate routes, place search, recent destinations, compass, speedometer, posted speed limits with over-limit warnings, local weather, in-app live DOT cameras, dropping pings, and a nearby trooper count teaser. **TrooperPing Pro** — **$5.99/mo** — unlocks live trooper pin locations, exact nearby distances, automatic proximity alerts, and trooper-on-route warnings.
 
@@ -17,6 +17,9 @@ Mobile-first map (MapLibre). Routing uses Mapbox live traffic when `MAPBOX_ACCES
 - Basic per-IP rate limits + flag endpoint (subscribers)
 - Short Terms / disclaimer
 - PWA manifest basics
+- 3D map: fill-extrusion buildings from zoom 15, pitch ~60°, two-finger tilt/rotate, max pitch 70°
+- Terrain from free AWS Open Data Terrarium DEM tiles, exaggeration 1.2 in 3D only; terrain is off during turn-by-turn
+- Mapillary street-level photos on place cards and road long-press when the server token is set
 
 ## Tech
 
@@ -46,6 +49,8 @@ Mobile-first map (MapLibre). Routing uses Mapbox live traffic when `MAPBOX_ACCES
 | `GET` | `/api/places/search?q=&lat=&lng=` | Place search: Mapbox Geocoding v6, then ArcGIS → Nominatim → Photon. `{ results: [...] }` |
 | `GET` | `/api/places/reverse?lat=&lng=` | Pin-drop road label. Mapbox reverse first, then Nominatim, then ArcGIS. |
 | `GET` | `/api/weather?lat=&lng=` | Free local weather from the US National Weather Service. Hourly temp/condition, next 6 hours, and active alerts. Cached ~2 km / 10 min. Outside US coverage: `{ available: false }`. |
+| `GET` | `/api/streetview?lat=&lng=` | Nearby Mapillary photos. `{ available, images }`. Missing token or no imagery: `{ available: false, images: [] }`. Token stays on the server. |
+| `GET` | `/api/map-config` | `{ mapillaryEnabled, mapillaryAccessToken }` for coverage tiles. Token is `null` when unset. |
 | `POST` | `/api/billing-portal` | Stripe Customer Portal session |
 
 ## Environment
@@ -61,7 +66,10 @@ NEXT_PUBLIC_APP_URL=http://localhost:3000
 SESSION_SECRET=long-random-string
 MAPBOX_ACCESS_TOKEN=          # server-only; never NEXT_PUBLIC_
 MAPBOX_MONTHLY_CAP=95000      # hard UTC-month cap for Directions + Geocoding
+MAPILLARY_ACCESS_TOKEN=       # optional; street-level photos + coverage tiles
 ```
+
+`MAPILLARY_ACCESS_TOKEN` is a Mapillary client token from [Mapillary developers](https://www.mapillary.com/dashboard/developers). Keep it server-side (`MAPILLARY_ACCESS_TOKEN`, never `NEXT_PUBLIC_*`). `/api/streetview` uses it for Graph API v4 image search. `/api/map-config` returns the same token to the browser only so coverage vector tiles can load; leave the variable unset to hide all Mapillary UI. Imagery is © Mapillary contributors, CC BY-SA. Elevation uses AWS Terrain Tiles (Terrarium) with attribution kept in the collapsed map credits.
 
 `npm run build` succeeds **without** Stripe keys. Checkout / portal return a clear `503 stripe_not_configured` until keys are set.
 
@@ -171,6 +179,7 @@ User-generated content. Obey laws. No unsafe driving. Not affiliated with any LE
    - `STRIPE_WEBHOOK_SECRET` (optional until you add a webhook endpoint in Stripe)
    - `MAPBOX_ACCESS_TOKEN` (optional, server-only; enables live traffic + Geocoding v6)
    - `MAPBOX_MONTHLY_CAP` (optional, default `95000`)
+   - `MAPILLARY_ACCESS_TOKEN` (optional, server-only; enables street-level photos and coverage tiles)
 7. Deploy. First load after idle may take ~1 minute (free tier sleep).
 
 Note: Free web disks are ephemeral — `data/pings.json` can reset when the service restarts. Fine for demo; use a DB later for production.

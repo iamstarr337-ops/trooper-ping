@@ -41,6 +41,12 @@ import {
 } from "@/lib/poiIcons";
 import type { HeatCell } from "@/lib/heatmapShared";
 import { syncHeatmapLayer } from "@/lib/heatmapMap";
+import {
+  MAP_MAX_PITCH,
+  VIEW_3D_PITCH,
+  queryRoadAtPoint,
+  syncMapScene,
+} from "@/lib/mapScene";
 
 const CAMERA_BOUNDS_PAD = 0.1;
 const CAMERA_REFRESH_DEBOUNCE_MS = 175;
@@ -97,7 +103,11 @@ interface MapViewProps {
   pinDrop?: boolean;
   pinAnchor?: PinAnchor | null;
   onPinChange?: (lat: number, lng: number) => void;
-  onLongPress?: (lat: number, lng: number) => void;
+  onLongPress?: (
+    lat: number,
+    lng: number,
+    meta?: { onRoad: boolean }
+  ) => void;
   navRoutes?: NavRoute[];
   navActiveId?: string | null;
   navFitToken?: number;
@@ -108,6 +118,10 @@ interface MapViewProps {
   heatmapEnabled?: boolean;
   heatmapCells?: HeatCell[];
   heatmapDetail?: "low" | "full";
+  view3d?: boolean;
+  terrainEnabled?: boolean;
+  mapillaryToken?: string | null;
+  mapillaryCoverage?: boolean;
 }
 
 function cameraViewportFromMap(map: MapLibreMap): CameraViewport {
@@ -464,6 +478,10 @@ export default function MapView({
   heatmapEnabled = false,
   heatmapCells = [],
   heatmapDetail = "low",
+  view3d = false,
+  terrainEnabled = false,
+  mapillaryToken = null,
+  mapillaryCoverage = false,
 }: MapViewProps) {
   const [pinLifted, setPinLifted] = useState(false);
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -489,6 +507,11 @@ export default function MapView({
   const heatmapEnabledRef = useRef(heatmapEnabled);
   const heatmapCellsRef = useRef(heatmapCells);
   const heatmapDetailRef = useRef(heatmapDetail);
+  const view3dRef = useRef(view3d);
+  const terrainEnabledRef = useRef(terrainEnabled);
+  const mapillaryTokenRef = useRef(mapillaryToken);
+  const mapillaryCoverageRef = useRef(mapillaryCoverage);
+  const mapStyleRef = useRef(mapStyle);
   const wasDriving = useRef(false);
   const swallowClickRef = useRef(false);
   const styleReady = useRef(false);
@@ -664,6 +687,11 @@ export default function MapView({
   heatmapEnabledRef.current = heatmapEnabled;
   heatmapCellsRef.current = heatmapCells;
   heatmapDetailRef.current = heatmapDetail;
+  view3dRef.current = view3d;
+  terrainEnabledRef.current = terrainEnabled;
+  mapillaryTokenRef.current = mapillaryToken;
+  mapillaryCoverageRef.current = mapillaryCoverage;
+  mapStyleRef.current = mapStyle;
 
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
@@ -674,10 +702,15 @@ export default function MapView({
       zoom: 12,
       attributionControl: false,
       dragRotate: true,
-      pitchWithRotate: false,
+      pitchWithRotate: true,
+      touchPitch: true,
+      maxPitch: MAP_MAX_PITCH,
     });
     map.addControl(new maplibregl.AttributionControl({ compact: true }));
     collapseMapAttribution(map);
+    map.touchPitch.enable();
+    map.touchZoomRotate.enable();
+    map.dragRotate.enable();
     mapRef.current = map;
 
     const emitViewport = () => {
@@ -707,6 +740,13 @@ export default function MapView({
         enabled: heatmapEnabledRef.current,
         cells: heatmapCellsRef.current,
         detail: heatmapDetailRef.current,
+      });
+      syncMapScene(map, {
+        view3d: view3dRef.current,
+        terrain: terrainEnabledRef.current,
+        mapStyle: mapStyleRef.current,
+        mapillaryToken: mapillaryTokenRef.current,
+        mapillaryCoverage: mapillaryCoverageRef.current,
       });
       emitViewport();
       collapseMapAttribution(map);
@@ -839,13 +879,16 @@ export default function MapView({
           swallowClickRef.current = false;
         }, 450);
         const rect = map.getCanvas().getBoundingClientRect();
-        const point = map.unproject([startX - rect.left, startY - rect.top]);
+        const screen = { x: startX - rect.left, y: startY - rect.top };
+        const point = map.unproject([screen.x, screen.y]);
         try {
           navigator.vibrate?.(10);
         } catch {
           /* haptic is optional */
         }
-        onLongPressRef.current?.(point.lat, point.lng);
+        onLongPressRef.current?.(point.lat, point.lng, {
+          onRoad: queryRoadAtPoint(map, screen),
+        });
       }, LONG_PRESS_MS);
       press = { id: event.pointerId, x: startX, y: startY, timer };
     };
@@ -948,6 +991,13 @@ export default function MapView({
             routesToGeoJson(navRoutesRef.current, navActiveIdRef.current),
             trafficToGeoJson(navRoutesRef.current, navActiveIdRef.current)
           );
+          syncMapScene(map, {
+            view3d: view3dRef.current,
+            terrain: terrainEnabledRef.current,
+            mapStyle: mapStyleRef.current,
+            mapillaryToken: mapillaryTokenRef.current,
+            mapillaryCoverage: mapillaryCoverageRef.current,
+          });
           collapseMapAttribution(map);
         });
       } catch {
@@ -960,6 +1010,13 @@ export default function MapView({
                 enabled: heatmapEnabledRef.current,
                 cells: heatmapCellsRef.current,
                 detail: heatmapDetailRef.current,
+              });
+              syncMapScene(map, {
+                view3d: view3dRef.current,
+                terrain: terrainEnabledRef.current,
+                mapStyle: mapStyleRef.current,
+                mapillaryToken: mapillaryTokenRef.current,
+                mapillaryCoverage: mapillaryCoverageRef.current,
               });
               collapseMapAttribution(map);
             }
@@ -1071,6 +1128,35 @@ export default function MapView({
       map.off("style.load", apply);
     };
   }, [heatmapEnabled, heatmapCells, heatmapDetail]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    const apply = () => {
+      syncMapScene(map, {
+        view3d,
+        terrain: terrainEnabled,
+        mapStyle,
+        mapillaryToken,
+        mapillaryCoverage,
+      });
+      collapseMapAttribution(map);
+    };
+    if (map.isStyleLoaded()) apply();
+    else map.once("style.load", apply);
+    return () => {
+      map.off("style.load", apply);
+    };
+  }, [view3d, terrainEnabled, mapStyle, mapillaryToken, mapillaryCoverage]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || drivingCamera || followUser) return;
+    map.easeTo({
+      pitch: view3d ? VIEW_3D_PITCH : 0,
+      duration: 520,
+    });
+  }, [view3d, drivingCamera, followUser]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -1191,7 +1277,7 @@ export default function MapView({
       if (map && !driving && wasDriving.current) {
         wasDriving.current = false;
         map.easeTo({
-          pitch: 0,
+          pitch: view3dRef.current ? VIEW_3D_PITCH : 0,
           padding: { top: 0, bottom: 0, left: 0, right: 0 },
           duration: 420,
         });
@@ -1210,7 +1296,7 @@ export default function MapView({
     const forceRecenter = recenterToken !== seenRecenter.current;
     const enteredDrive = driving && !wasDriving.current;
     const justEngaged = !prev || forceRecenter || enteredDrive;
-    const desiredPitch = driving ? 54 : 0;
+    const desiredPitch = driving ? 54 : view3dRef.current ? VIEW_3D_PITCH : 0;
     if (
       !justEngaged &&
       distM < GPS_CAMERA_JITTER_M &&
@@ -1260,6 +1346,7 @@ export default function MapView({
     pinDrop,
     recenterToken,
     drivingCamera,
+    view3d,
   ]);
 
   useEffect(() => {
