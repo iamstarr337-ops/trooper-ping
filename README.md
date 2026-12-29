@@ -22,7 +22,7 @@ Mobile-first map (MapLibre). Routing uses Mapbox live traffic when `MAPBOX_ACCES
 
 - Next.js 14 App Router + TypeScript + Tailwind
 - Stripe (`stripe` npm) for Checkout + Billing Portal
-- JSON file stores: `data/pings.json`, `data/subscribers.json`
+- JSON file stores: `data/pings.json`, `data/subscribers.json`, `data/growth.json`
 - httpOnly signed session cookie after successful Checkout
 
 ### API
@@ -35,7 +35,8 @@ Mobile-first map (MapLibre). Routing uses Mapbox live traffic when `MAPBOX_ACCES
 | `POST` | `/api/checkout` | Create Stripe Checkout Session (`mode: subscription`) |
 | `POST` | `/api/checkout/complete` | Exchange `session_id` → set session cookie |
 | `POST` | `/api/stripe/webhook` | `checkout.session.completed`, `customer.subscription.updated/deleted` |
-| `GET` | `/api/me` | `{ subscribed: boolean, … }` |
+| `GET` | `/api/me` | `{ subscribed: boolean, … }` including complimentary grant + invite code |
+| `POST` | `/api/growth/ref` | Persist first-touch invite `ref` for a new visitor |
 | `GET` | `/api/navigation/route?fromLat=&fromLng=&toLat=&toLng=` | Free driving routes. Mapbox `driving-traffic` when the server token is set and under the monthly cap; otherwise public OSRM. Mapbox responses include per-segment posted limits from `annotations=maxspeed`. `{ routes, provider, trafficAware }` |
 | `GET` | `/api/navigation/status` | `{ provider, trafficAware, mapboxConfigured, month, used, cap, remaining }` — no secrets. |
 | `GET` | `/api/navigation/speed-limit?lat=&lng=` | Free OSM posted limit for idle driving. Overpass lookup, ~50 m / 24h cache, 1 request / 10s / client. `{ mph }` or `{ mph: null }` when unknown. |
@@ -129,6 +130,7 @@ Open [http://localhost:3000](http://localhost:3000).
 
 - Pings: `data/pings.json` (delete to re-seed Austin demo)
 - Subscribers: `data/subscribers.json` (keyed by Stripe customer id / email)
+- Growth / complimentary Pro: `data/growth.json` (device users, invite codes, time-limited grants)
 
 Do **not** commit real Stripe secrets or `.env.local`.
 

@@ -2,6 +2,8 @@ import { createHmac, timingSafeEqual } from "crypto";
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { isActiveStatus, getByCustomerId, SubStatus } from "./subscribers";
+import { readDeviceIdFromCookies } from "./device";
+import { activeGrantExpiresAt } from "./growth";
 
 export const SESSION_COOKIE = "tp_session";
 const MAX_AGE_SEC = 60 * 60 * 24 * 30; // 30 days
@@ -91,22 +93,49 @@ export function clearSessionCookie(res: NextResponse): void {
   });
 }
 
-/** Read session from request cookies; refresh status from subscribers store. */
-export function getSessionFromCookies(): {
+export interface AccessState {
   session: SessionPayload | null;
   subscribed: boolean;
-} {
+  stripeSubscribed: boolean;
+  grantExpiresAt: string | null;
+  deviceId: string | null;
+  actorId: string | null;
+}
+
+/** Read Stripe session + device grant; Pro if either is active. */
+export function getSessionFromCookies(): AccessState {
   const jar = cookies();
   const token = jar.get(SESSION_COOKIE)?.value;
-  const session = verifySession(token);
-  if (!session) return { session: null, subscribed: false };
+  const verified = verifySession(token);
+  const deviceId = readDeviceIdFromCookies();
 
-  const stored = getByCustomerId(session.customerId);
-  const status = (stored?.status || session.status) as SubStatus;
-  const subscribed = isActiveStatus(status);
+  let session: SessionPayload | null = null;
+  let stripeSubscribed = false;
+  if (verified) {
+    const stored = getByCustomerId(verified.customerId);
+    const status = (stored?.status || verified.status) as SubStatus;
+    stripeSubscribed = isActiveStatus(status);
+    session = {
+      ...verified,
+      status,
+      email: stored?.email || verified.email,
+    };
+  }
+
+  const grantExpiresAt = activeGrantExpiresAt({
+    deviceId,
+    customerId: session?.customerId,
+  });
+  const subscribed = stripeSubscribed || Boolean(grantExpiresAt);
+  const actorId = session?.customerId || (deviceId ? `device:${deviceId}` : null);
+
   return {
-    session: { ...session, status, email: stored?.email || session.email },
+    session,
     subscribed,
+    stripeSubscribed,
+    grantExpiresAt,
+    deviceId,
+    actorId,
   };
 }
 
@@ -117,8 +146,8 @@ export function requireSubscribed(): {
   ok: false;
   response: NextResponse;
 } {
-  const { session, subscribed } = getSessionFromCookies();
-  if (!subscribed || !session) {
+  const access = getSessionFromCookies();
+  if (!access.subscribed || !access.actorId) {
     return {
       ok: false,
       response: NextResponse.json(
@@ -127,5 +156,5 @@ export function requireSubscribed(): {
       ),
     };
   }
-  return { ok: true, customerId: session.customerId };
+  return { ok: true, customerId: access.actorId };
 }

@@ -16,6 +16,7 @@ import AddToHomeScreen from "./AddToHomeScreen";
 import {
   Camera as CameraIcon,
   Map,
+  Share2,
   Shield,
   Star,
   Volume2,
@@ -43,12 +44,15 @@ interface LayersSheetProps {
   voiceEnabled: boolean;
   onToggleVoice: () => void;
   subscribed: boolean;
+  stripeSubscribed: boolean;
+  grantExpiresAt: string | null;
   nearbyCount: number;
   pings: Ping[];
   origin: { lat: number; lng: number } | null;
   onPickPing: (ping: Ping) => void;
   onSubscribe: () => void;
   onManageBilling: () => void;
+  onInviteFriends: () => void;
 }
 
 function ageLabel(createdAt: string): string {
@@ -83,12 +87,15 @@ export default function LayersSheet({
   voiceEnabled,
   onToggleVoice,
   subscribed,
+  stripeSubscribed,
+  grantExpiresAt,
   nearbyCount,
   pings,
   origin,
   onPickPing,
   onSubscribe,
   onManageBilling,
+  onInviteFriends,
 }: LayersSheetProps) {
   const sortedPings = useMemo(() => {
     const list = [...pings];
@@ -381,6 +388,28 @@ export default function LayersSheet({
             </section>
 
             <section className="rounded-[20px] border border-white/10 bg-black/20 p-3">
+              <div className="flex items-start gap-3">
+                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-sky-400/20 text-sky-200">
+                  <Share2 size={22} strokeWidth={2} aria-hidden />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-extrabold">Invite friends</p>
+                  <p className="text-[12px] leading-snug text-zinc-400">
+                    Share your link. A friend&apos;s first ping gives you 7 days
+                    of Pro.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={onInviteFriends}
+                className="mt-3 w-full rounded-2xl bg-sky-400 px-3 py-3 text-left text-sm font-extrabold text-zinc-950"
+              >
+                Invite friends
+              </button>
+            </section>
+
+            <section className="rounded-[20px] border border-white/10 bg-black/20 p-3">
               <div className="mb-2 flex items-start gap-3">
                 <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-violet-400/20 text-violet-200">
                   <Star size={22} strokeWidth={2} aria-hidden />
@@ -388,13 +417,19 @@ export default function LayersSheet({
                 <div>
                   <p className="text-sm font-extrabold">Pro / Account</p>
                   <p className="text-[12px] leading-snug text-zinc-400">
-                    {subscribed
+                    {stripeSubscribed
                       ? "Manage Pro, privacy, and terms"
-                      : "Upgrade to Pro $5.99/mo, privacy, and terms"}
+                      : subscribed
+                        ? grantExpiresAt
+                          ? `Complimentary Pro through ${new Date(
+                              grantExpiresAt
+                            ).toLocaleDateString()}`
+                          : "Complimentary Pro, privacy, and terms"
+                        : "Upgrade to Pro $5.99/mo, privacy, and terms"}
                   </p>
                 </div>
               </div>
-              {subscribed ? (
+              {stripeSubscribed ? (
                 <button
                   type="button"
                   onClick={onManageBilling}
@@ -408,7 +443,7 @@ export default function LayersSheet({
                   onClick={onSubscribe}
                   className="mb-2 w-full rounded-2xl bg-sky-400 px-3 py-3 text-left text-sm font-extrabold text-zinc-950"
                 >
-                  Upgrade to Pro $5.99/mo
+                  {subscribed ? "Keep Pro — $5.99/mo" : "Upgrade to Pro $5.99/mo"}
                 </button>
               )}
               <Link
