@@ -17,6 +17,7 @@ import HeatmapLayersControl from "./HeatmapLayersControl";
 import TrustedReporterBadge from "./TrustedReporterBadge";
 import type { HeatmapFilter } from "@/lib/heatmapShared";
 import {
+  Box,
   Camera as CameraIcon,
   Map,
   Share2,
@@ -63,6 +64,11 @@ interface LayersSheetProps {
   onHeatmapFilter: (filter: HeatmapFilter) => void;
   trustedReporter?: boolean;
   onInviteFriends: () => void;
+  view3d: boolean;
+  onToggleView3d: () => void;
+  mapillaryAvailable: boolean;
+  mapillaryCoverage: boolean;
+  onToggleMapillaryCoverage: () => void;
 }
 
 function ageLabel(createdAt: string): string {
@@ -113,6 +119,11 @@ export default function LayersSheet({
   onHeatmapFilter,
   trustedReporter = false,
   onInviteFriends,
+  view3d,
+  onToggleView3d,
+  mapillaryAvailable,
+  mapillaryCoverage,
+  onToggleMapillaryCoverage,
 }: LayersSheetProps) {
   const sortedPings = useMemo(() => {
     const list = [...pings];
@@ -316,6 +327,60 @@ export default function LayersSheet({
                 ))}
               </div>
             </section>
+
+            <section className="rounded-[20px] border border-white/10 bg-black/20 p-3">
+              <div className="flex items-start gap-3">
+                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-brand-teal/20 text-brand-teal-light">
+                  <Box size={22} strokeWidth={2} aria-hidden />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-extrabold">3D</p>
+                  <p className="text-[12px] leading-snug text-zinc-400">
+                    Tilt the map, show buildings, and raise terrain
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  data-testid="view-3d-toggle"
+                  onClick={onToggleView3d}
+                  className={`shrink-0 rounded-full px-3 py-2 text-[12px] font-extrabold ${
+                    view3d
+                      ? "bg-brand-teal text-zinc-950"
+                      : "bg-white/10 text-zinc-100"
+                  }`}
+                >
+                  {view3d ? "On" : "Off"}
+                </button>
+              </div>
+            </section>
+
+            {mapillaryAvailable && (
+              <section className="rounded-[20px] border border-white/10 bg-black/20 p-3">
+                <div className="flex items-start gap-3">
+                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-brand-magenta/20 text-brand-magenta-light">
+                    <CameraIcon size={22} strokeWidth={2} aria-hidden />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-extrabold">Mapillary coverage</p>
+                    <p className="text-[12px] leading-snug text-zinc-400">
+                      Lite street-level photo lines on the map
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    data-testid="mapillary-coverage-toggle"
+                    onClick={onToggleMapillaryCoverage}
+                    className={`shrink-0 rounded-full px-3 py-2 text-[12px] font-extrabold ${
+                      mapillaryCoverage
+                        ? "bg-brand-teal text-zinc-950"
+                        : "bg-white/10 text-zinc-100"
+                    }`}
+                  >
+                    {mapillaryCoverage ? "On" : "Off"}
+                  </button>
+                </div>
+              </section>
+            )}
 
             <section className="rounded-[20px] border border-white/10 bg-black/20 p-3">
               <div className="flex items-start gap-3">

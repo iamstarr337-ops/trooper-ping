@@ -5,6 +5,7 @@ import type { PlaceResult } from "@/lib/places";
 import { formatNavDistance, formatNavDuration, formatEtaClock } from "@/lib/navFormat";
 import { formatStraightLineMiles, poiCategoryForPlace } from "@/lib/poiIcons";
 import PoiCategoryBadge from "./PoiCategoryBadge";
+import StreetViewStrip from "./StreetViewStrip";
 
 export interface PlaceDriveInfo {
   distanceMeters: number;
@@ -105,6 +106,8 @@ export default function PlaceCard({
             <X size={18} strokeWidth={2} aria-hidden />
           </button>
         </div>
+
+        <StreetViewStrip lat={place.lat} lng={place.lng} />
 
         <div className="mt-3 grid grid-cols-[1fr_auto] gap-2">
           <button

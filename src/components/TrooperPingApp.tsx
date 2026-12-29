@@ -42,6 +42,7 @@ import { useSocialProof } from "@/hooks/useSocialProof";
 import { paywallSocialProofLine } from "@/lib/socialProof";
 import FeatureCard from "./FeatureCard";
 import PlaceCard, { type PlaceDriveInfo } from "./PlaceCard";
+import StreetViewCard from "./StreetViewCard";
 import MapSearchDock from "./MapSearchDock";
 import LayersSheet, { type CameraStateFilter } from "./LayersSheet";
 import type { Camera } from "@/lib/cameras/types";
@@ -57,6 +58,17 @@ import {
   storeMapStyle,
   type MapStyleId,
 } from "@/lib/mapStyles";
+import {
+  readStoredMapillaryCoverage,
+  readStoredView3d,
+  storeMapillaryCoverage,
+  storeView3d,
+} from "@/lib/mapScene";
+import {
+  fetchMapConfig,
+  fetchStreetView,
+  type StreetViewImage,
+} from "@/lib/streetview";
 import type { PlaceResult } from "@/lib/places";
 import { placeNeedsNameLookup } from "@/lib/poiIcons";
 import { distanceKm } from "@/lib/geo";
@@ -154,6 +166,15 @@ export default function TrooperPingApp() {
   const [cameraStateFilter, setCameraStateFilter] =
     useState<CameraStateFilter>("all");
   const [mapStyle, setMapStyle] = useState<MapStyleId>(DEFAULT_MAP_STYLE);
+  const [view3d, setView3d] = useState(false);
+  const [mapillaryEnabled, setMapillaryEnabled] = useState(false);
+  const [mapillaryToken, setMapillaryToken] = useState<string | null>(null);
+  const [mapillaryCoverage, setMapillaryCoverage] = useState(false);
+  const [streetSpot, setStreetSpot] = useState<{
+    lat: number;
+    lng: number;
+    images: StreetViewImage[];
+  } | null>(null);
   const [layersOpen, setLayersOpen] = useState(false);
   const [followUser, setFollowUser] = useState(false);
   const [headingUp, setHeadingUp] = useState(false);
@@ -197,7 +218,40 @@ export default function TrooperPingApp() {
 
   useEffect(() => {
     setMapStyle(readStoredMapStyle());
+    setView3d(readStoredView3d());
+    setMapillaryCoverage(readStoredMapillaryCoverage());
     setRecentDestinations(readRecentDestinations());
+    const controller = new AbortController();
+    void fetchMapConfig(controller.signal)
+      .then((config) => {
+        if (controller.signal.aborted) return;
+        setMapillaryEnabled(config.mapillaryEnabled);
+        setMapillaryToken(config.mapillaryAccessToken);
+        if (!config.mapillaryEnabled) setMapillaryCoverage(false);
+      })
+      .catch(() => {
+        if (controller.signal.aborted) return;
+        setMapillaryEnabled(false);
+        setMapillaryToken(null);
+        setMapillaryCoverage(false);
+      });
+    return () => controller.abort();
+  }, []);
+
+  const toggleView3d = useCallback(() => {
+    setView3d((prev) => {
+      const next = !prev;
+      storeView3d(next);
+      return next;
+    });
+  }, []);
+
+  const toggleMapillaryCoverage = useCallback(() => {
+    setMapillaryCoverage((prev) => {
+      const next = !prev;
+      storeMapillaryCoverage(next);
+      return next;
+    });
   }, []);
 
   const applyMapStyle = useCallback((next: MapStyleId) => {
@@ -862,6 +916,7 @@ export default function TrooperPingApp() {
     setSelectedPing(null);
     setSelectedCamera(null);
     setSelectedPlace(null);
+    setStreetSpot(null);
     setPinDrop(true);
   }, []);
 
@@ -887,7 +942,7 @@ export default function TrooperPingApp() {
     });
   }, [armPinDrop, userPos]);
 
-  const onMapLongPress = useCallback(
+  const dropPinAt = useCallback(
     (lat: number, lng: number) => {
       armPinDrop();
       pinSeq.current += 1;
@@ -900,6 +955,36 @@ export default function TrooperPingApp() {
       });
     },
     [armPinDrop]
+  );
+
+  const onMapLongPress = useCallback(
+    (lat: number, lng: number, meta?: { onRoad: boolean }) => {
+      const tryStreetView =
+        Boolean(meta?.onRoad) &&
+        mapillaryEnabled &&
+        navPhaseRef.current === "idle";
+      if (!tryStreetView) {
+        dropPinAt(lat, lng);
+        return;
+      }
+      void fetchStreetView(lat, lng)
+        .then((data) => {
+          if (data.available && data.images.length > 0) {
+            setSelectedPing(null);
+            setSelectedCamera(null);
+            setSelectedPlace(null);
+            setSearchOpen(false);
+            setLayersOpen(false);
+            setStreetSpot({ lat, lng, images: data.images });
+            return;
+          }
+          dropPinAt(lat, lng);
+        })
+        .catch(() => {
+          dropPinAt(lat, lng);
+        });
+    },
+    [dropPinAt, mapillaryEnabled]
   );
 
   const onPinChange = useCallback((lat: number, lng: number) => {
@@ -996,6 +1081,7 @@ export default function TrooperPingApp() {
     setSelectedPing(ping);
     setSelectedCamera(null);
     setSelectedPlace(null);
+    setStreetSpot(null);
     setFlyTo({ lat: ping.lat, lng: ping.lng, zoom: 14 });
     setFollowUser(false);
     setSearchOpen(false);
@@ -1006,6 +1092,7 @@ export default function TrooperPingApp() {
     setSelectedCamera(camera);
     setSelectedPing(null);
     setSelectedPlace(null);
+    setStreetSpot(null);
     setFlyTo({ lat: camera.lat, lng: camera.lng, zoom: 14 });
     setFollowUser(false);
     setSearchOpen(false);
@@ -1021,6 +1108,7 @@ export default function TrooperPingApp() {
     setSelectedPlace(place);
     setSelectedPing(null);
     setSelectedCamera(null);
+    setStreetSpot(null);
     setFlyTo({ lat: place.lat, lng: place.lng, zoom: 15 });
     setFollowUser(false);
     setSearchQuery("");
@@ -1280,6 +1368,12 @@ export default function TrooperPingApp() {
           navFitToken={navOpen ? nav.fitToken : 0}
           navOverview={nav.overview}
           drivingCamera={nav.phase === "navigating" && !nav.overview}
+          view3d={view3d}
+          terrainEnabled={
+            view3d && !(nav.phase === "navigating" && !nav.overview)
+          }
+          mapillaryToken={mapillaryToken}
+          mapillaryCoverage={mapillaryEnabled && mapillaryCoverage}
           emphasisPingIds={corridorIds}
           heatmapEnabled={heatmapEnabled}
           heatmapCells={heatmap.cells}
@@ -1486,6 +1580,20 @@ export default function TrooperPingApp() {
             </button>
             <button
               type="button"
+              aria-label={view3d ? "Switch to 2D map" : "Switch to 3D map"}
+              aria-pressed={view3d}
+              onClick={toggleView3d}
+              className={`tp-glass tp-edge-btn pointer-events-auto flex flex-col items-center rounded-2xl px-2 py-1.5 shadow-lg ${
+                view3d ? "ring-2 ring-brand-teal/70 text-brand-teal" : ""
+              }`}
+            >
+              <span className="text-[13px] font-black leading-none">
+                {view3d ? "3D" : "2D"}
+              </span>
+              <span className="mt-0.5 text-[10px] font-extrabold">View</span>
+            </button>
+            <button
+              type="button"
               aria-label="Recenter GPS"
               onClick={() => {
                 if (pinDrop) {
@@ -1537,7 +1645,8 @@ export default function TrooperPingApp() {
         !layersOpen &&
         !selectedPing &&
         !selectedCamera &&
-        !selectedPlace && (
+        !selectedPlace &&
+        !streetSpot && (
         <MapSearchDock
           searchOpen={searchOpen}
           onSearchOpen={setSearchOpen}
@@ -1614,6 +1723,11 @@ export default function TrooperPingApp() {
           setLayersOpen(false);
           void handleInviteFriends();
         }}
+        view3d={view3d}
+        onToggleView3d={toggleView3d}
+        mapillaryAvailable={mapillaryEnabled}
+        mapillaryCoverage={mapillaryCoverage}
+        onToggleMapillaryCoverage={toggleMapillaryCoverage}
       />
 
       <InviteFriendsCard
@@ -1632,8 +1746,18 @@ export default function TrooperPingApp() {
             setSelectedPing(null);
             setSelectedCamera(null);
             setSelectedPlace(null);
+            setStreetSpot(null);
           }}
           onFlag={handleFlag}
+        />
+      )}
+
+      {!pinDrop && !navOpen && streetSpot && !selectedPlace && (
+        <StreetViewCard
+          lat={streetSpot.lat}
+          lng={streetSpot.lng}
+          images={streetSpot.images}
+          onClose={() => setStreetSpot(null)}
         />
       )}
 
@@ -1651,6 +1775,7 @@ export default function TrooperPingApp() {
             pendingPlaceGo.current = false;
             placeLookupId.current = null;
             setSelectedPlace(null);
+            setStreetSpot(null);
           }}
         />
       )}
