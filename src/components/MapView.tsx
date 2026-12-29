@@ -223,8 +223,8 @@ function refreshPoiPresentation(
 function showPoisEarlier(map: MapLibreMap) {
   const ranges: Array<[string, number]> = [
     ["poi_r1", 13],
-    ["poi_r7", 14],
-    ["poi_r20", 15],
+    ["poi_r7", 15],
+    ["poi_r20", 16],
     ["poi_transit", 12],
   ];
   for (const [id, minzoom] of ranges) {
