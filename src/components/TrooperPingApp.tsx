@@ -69,6 +69,8 @@ import { useHeatmap } from "@/hooks/useHeatmap";
 import type { HeatmapFilter } from "@/lib/heatmapShared";
 import InviteFriendsCard from "./InviteFriendsCard";
 import EarlyReporterBanner from "./EarlyReporterBanner";
+import WeatherWidget from "./WeatherWidget";
+import { useLocalWeather } from "@/hooks/useLocalWeather";
 import {
   bannerWasDismissed,
   dismissBanner,
@@ -1104,6 +1106,7 @@ export default function TrooperPingApp() {
     [origin.lat, origin.lng]
   );
   const socialStats = useSocialProof({ userPos, statsPos });
+  const localWeather = useLocalWeather(userPos ?? center);
   const selectedDistance = useMemo(() => {
     const target = selectedPing || selectedCamera || selectedPlace;
     if (!target || !origin) return null;
@@ -1291,7 +1294,11 @@ export default function TrooperPingApp() {
 
       {!navLive && !pinDrop && (
         <div className="tp-safe-top-stack absolute top-0 left-0 right-0 z-20 pointer-events-none">
-          <div className="flex items-center justify-center gap-1.5 px-3">
+          <div
+            className={`flex items-center justify-center gap-1.5 px-3 ${
+              localWeather ? "pl-[5.9rem] pr-[5.9rem]" : ""
+            }`}
+          >
             <button
               type="button"
               onClick={() => {
@@ -1341,7 +1348,10 @@ export default function TrooperPingApp() {
               <SpeedLimitSign mph={postedLimitMph} compact />
             )}
           </div>
-          <SocialProofPill stats={socialStats} />
+          <SocialProofPill
+            stats={socialStats}
+            insetForWeather={Boolean(localWeather)}
+          />
           {toast && (
             <div className="mt-2 flex justify-center px-4 pointer-events-none">
               <div className="rounded-full bg-zinc-100 px-4 py-2 text-sm font-medium text-zinc-900 shadow-xl">
@@ -1362,6 +1372,14 @@ export default function TrooperPingApp() {
               />
             )}
         </div>
+      )}
+
+      {localWeather && !pinDrop && (
+        <WeatherWidget
+          weather={localWeather}
+          compact={navLive}
+          navLive={navLive}
+        />
       )}
 
       {navLive && toast && (
