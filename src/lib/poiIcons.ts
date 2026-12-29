@@ -1,6 +1,12 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { Map as MapLibreMap, MapGeoJSONFeature, PointLike } from "maplibre-gl";
+import type {
+  ExpressionSpecification,
+  FilterSpecification,
+  Map as MapLibreMap,
+  MapGeoJSONFeature,
+  PointLike,
+} from "maplibre-gl";
 import {
   BedDouble,
   Building2,
@@ -270,6 +276,20 @@ const CLASS_TO_CATEGORY: Record<string, PoiCategoryId> = {
   information: "civic",
   commercial: "shopping",
   building: "civic",
+  office: "shopping",
+  charging_station: "auto",
+  shelter: "civic",
+  recycling: "civic",
+  bicycle_parking: "auto",
+  swimming_pool: "parks",
+  nightclub: "food",
+  convenience: "shopping",
+  hotel: "lodging",
+  motel: "lodging",
+  artwork: "civic",
+  government: "civic",
+  clothes: "shopping",
+  beauty: "shopping",
 };
 
 const LABEL_TO_CATEGORY: Record<string, PoiCategoryId> = {
@@ -438,23 +458,77 @@ export async function ensurePoiIcons(map: MapLibreMap): Promise<void> {
   });
 }
 
+const POI_POINT_FILTER = [
+  "match",
+  ["geometry-type"],
+  ["MultiPoint", "Point"],
+  true,
+  false,
+] as unknown as FilterSpecification;
+
+const POI_RANK = ["coalesce", ["get", "rank"], 99] as unknown as ExpressionSpecification;
+
+function applyPoiSymbolLayout(
+  map: MapLibreMap,
+  id: string,
+  iconImage: unknown
+) {
+  map.setLayoutProperty(id, "icon-image", iconImage);
+  map.setLayoutProperty(id, "icon-size", 1);
+  map.setLayoutProperty(id, "icon-allow-overlap", false);
+  map.setLayoutProperty(id, "icon-optional", false);
+  map.setLayoutProperty(id, "icon-padding", 2);
+  map.setLayoutProperty(id, "text-field", POI_TEXT_FIELD);
+  map.setLayoutProperty(id, "text-optional", true);
+  map.setLayoutProperty(id, "text-padding", 2);
+  map.setLayoutProperty(id, "symbol-sort-key", POI_RANK);
+}
+
 export function applyPoiIconStyle(map: MapLibreMap): void {
   const expression = poiIconImageExpression();
-  for (const id of ["poi_r1", "poi_r7", "poi_r20"] as const) {
-    if (!map.getLayer(id)) continue;
+  if (map.getLayer("poi_r1")) {
     try {
-      map.setLayoutProperty(id, "icon-image", expression);
-      map.setLayoutProperty(id, "icon-size", 1);
-      map.setLayoutProperty(id, "icon-allow-overlap", false);
-      map.setLayoutProperty(id, "icon-padding", 2);
-      map.setLayoutProperty(id, "text-field", POI_TEXT_FIELD);
+      applyPoiSymbolLayout(map, "poi_r1", expression);
+      map.setFilter("poi_r1", [
+        "all",
+        POI_POINT_FILTER,
+        ["<", POI_RANK, 7],
+      ] as unknown as FilterSpecification);
+      map.setLayerZoomRange("poi_r1", 13, 24);
     } catch {
       /* style may omit the layer */
     }
   }
+  if (map.getLayer("poi_r7")) {
+    try {
+      applyPoiSymbolLayout(map, "poi_r7", expression);
+      map.setFilter("poi_r7", [
+        "all",
+        POI_POINT_FILTER,
+        [">=", POI_RANK, 7],
+        ["<", POI_RANK, 20],
+      ] as unknown as FilterSpecification);
+      map.setLayerZoomRange("poi_r7", 15, 24);
+    } catch {
+      /* ignore */
+    }
+  }
+  if (map.getLayer("poi_r20")) {
+    try {
+      applyPoiSymbolLayout(map, "poi_r20", expression);
+      map.setFilter("poi_r20", [
+        "all",
+        POI_POINT_FILTER,
+        [">=", POI_RANK, 20],
+      ] as unknown as FilterSpecification);
+      map.setLayerZoomRange("poi_r20", 16, 24);
+    } catch {
+      /* ignore */
+    }
+  }
   if (map.getLayer("poi_transit")) {
     try {
-      map.setLayoutProperty("poi_transit", "icon-image", [
+      applyPoiSymbolLayout(map, "poi_transit", [
         "match",
         ["get", "class"],
         "airport",
@@ -463,17 +537,14 @@ export function applyPoiIconStyle(map: MapLibreMap): void {
         BUS_CATEGORY.imageId,
         CATEGORIES.transit.imageId,
       ]);
-      map.setLayoutProperty("poi_transit", "icon-size", 1);
-      map.setLayoutProperty("poi_transit", "text-field", POI_TEXT_FIELD);
+      map.setLayerZoomRange("poi_transit", 12, 24);
     } catch {
       /* ignore */
     }
   }
   if (map.getLayer("airport")) {
     try {
-      map.setLayoutProperty("airport", "icon-image", CATEGORIES.airport.imageId);
-      map.setLayoutProperty("airport", "icon-size", 1);
-      map.setLayoutProperty("airport", "text-field", POI_TEXT_FIELD);
+      applyPoiSymbolLayout(map, "airport", CATEGORIES.airport.imageId);
     } catch {
       /* ignore */
     }
