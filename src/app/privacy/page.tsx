@@ -11,7 +11,7 @@ export default function PrivacyPage() {
       <div className="max-w-lg mx-auto">
         <Link
           href="/"
-          className="text-sky-400 text-sm hover:underline mb-6 inline-flex items-center gap-1"
+          className="text-brand-teal text-sm hover:underline mb-6 inline-flex items-center gap-1"
         >
           <ArrowLeft size={16} strokeWidth={2} aria-hidden />
           Back to map
@@ -26,7 +26,7 @@ export default function PrivacyPage() {
           />
           <div>
             <h1 className="text-2xl font-extrabold mb-0.5">
-              Trooper<span className="text-sky-400">Ping</span>
+              Trooper<span className="text-brand-teal">Ping</span>
             </h1>
             <h2 className="text-lg text-zinc-400">Privacy Policy</h2>
           </div>
@@ -116,7 +116,7 @@ export default function PrivacyPage() {
             Privacy questions:{" "}
             <a
               href="mailto:support@trooperping.com"
-              className="text-sky-400 hover:underline"
+              className="text-brand-teal hover:underline"
             >
               support@trooperping.com
             </a>
@@ -125,7 +125,7 @@ export default function PrivacyPage() {
 
           <p>
             See also our{" "}
-            <Link href="/terms" className="text-sky-400 hover:underline">
+            <Link href="/terms" className="text-brand-teal hover:underline">
               Terms &amp; Disclaimer
             </Link>
             .

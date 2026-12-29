@@ -5,6 +5,18 @@
 :root {
   --background: #0b0f17;
   --foreground: #fafafa;
+  --brand-teal: #00d1c1;
+  --brand-teal-hover: #00b3a5;
+  --brand-teal-light: #5eede3;
+  --brand-teal-rgb: 0 209 193;
+  --brand-teal-hover-rgb: 0 179 165;
+  --brand-teal-light-rgb: 94 237 227;
+  --brand-magenta: #ff2bd6;
+  --brand-magenta-hover: #e0119f;
+  --brand-magenta-light: #ff7ae8;
+  --brand-magenta-rgb: 255 43 214;
+  --brand-magenta-hover-rgb: 224 17 159;
+  --brand-magenta-light-rgb: 255 122 232;
   --tp-safe-top: env(safe-area-inset-top, 0px);
   --tp-safe-bottom: env(safe-area-inset-bottom, 0px);
   --tp-safe-left: env(safe-area-inset-left, 0px);
@@ -105,7 +117,7 @@ body {
 }
 
 .maplibregl-ctrl-attrib a {
-  color: #7dd3fc !important;
+  color: var(--brand-teal) !important;
 }
 
 .tp-ping-marker {
@@ -136,9 +148,9 @@ body {
   height: 18px;
   margin: 2px;
   border-radius: 999px;
-  background: #38bdf8;
+  background: var(--brand-teal);
   border: 3px solid #fff;
-  box-shadow: 0 0 0 6px rgba(56, 189, 248, 0.28);
+  box-shadow: 0 0 0 6px rgb(var(--brand-teal-rgb) / 0.28);
 }
 
 .tp-user-cone {
@@ -149,7 +161,7 @@ body {
   height: 0;
   border-left: 16px solid transparent;
   border-right: 16px solid transparent;
-  border-bottom: 42px solid rgba(56, 189, 248, 0.38);
+  border-bottom: 42px solid rgb(var(--brand-teal-rgb) / 0.38);
   transform-origin: 50% 100%;
   pointer-events: none;
 }

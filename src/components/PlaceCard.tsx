@@ -49,7 +49,7 @@ export default function PlaceCard({
         <div className="flex items-start gap-3">
           <PoiCategoryBadge place={place} category={category} size={40} />
           <div className="min-w-0 flex-1">
-            <p className="text-[11px] font-bold uppercase tracking-wider text-sky-300">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-brand-teal">
               {place.category || category.label}
             </p>
             {nameLoading ? (
@@ -111,7 +111,7 @@ export default function PlaceCard({
             type="button"
             data-testid="place-go"
             onClick={onGo}
-            className="rounded-2xl bg-sky-400 py-3.5 text-base font-extrabold text-zinc-950"
+            className="rounded-2xl bg-brand-teal py-3.5 text-base font-extrabold text-zinc-950"
           >
             Go
           </button>

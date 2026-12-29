@@ -154,7 +154,7 @@ export default function MapSearchDock({
               onFocus={() => onSearchOpen(true)}
               placeholder="Search places or highways"
               enterKeyHint="search"
-              className="w-full rounded-2xl border border-white/10 bg-black/25 px-3.5 py-2.5 text-sm outline-none placeholder:text-zinc-400 focus:ring-2 focus:ring-sky-400/50"
+              className="w-full rounded-2xl border border-white/10 bg-black/25 px-3.5 py-2.5 text-sm outline-none placeholder:text-zinc-400 focus:ring-2 focus:ring-brand-teal/50"
             />
           </label>
           {searchOpen ? (
@@ -174,7 +174,7 @@ export default function MapSearchDock({
               onClick={onReport}
               data-testid="report-trooper"
               aria-label="Ping A Trooper Sighting"
-              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-2xl bg-gradient-to-b from-sky-400 to-sky-600 px-3.5 py-2.5 text-[13px] font-extrabold text-zinc-950 shadow-[0_8px_28px_rgba(14,165,233,0.4)]"
+              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-2xl bg-gradient-to-b from-brand-teal to-brand-teal-hover px-3.5 py-2.5 text-[13px] font-extrabold text-zinc-950 shadow-[0_8px_28px_rgb(var(--brand-teal-rgb)/0.4)]"
             >
               <MapPin size={16} strokeWidth={2} aria-hidden />
               Ping
@@ -217,7 +217,7 @@ function PlaceRow({
       <button
         type="button"
         onClick={() => onDirections(place)}
-        className="shrink-0 rounded-xl bg-sky-400 px-2.5 py-1.5 text-[11px] font-extrabold text-zinc-950"
+        className="shrink-0 rounded-xl bg-brand-teal px-2.5 py-1.5 text-[11px] font-extrabold text-zinc-950"
       >
         Directions
       </button>

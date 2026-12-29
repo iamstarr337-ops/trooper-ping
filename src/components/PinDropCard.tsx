@@ -197,7 +197,7 @@ export default function PinDropCard({
                   {title}
                   {lookupPending && (
                     <span
-                      className="ml-1.5 inline-block h-1.5 w-1.5 translate-y-[-1px] animate-pulse rounded-full bg-sky-300 align-middle"
+                      className="ml-1.5 inline-block h-1.5 w-1.5 translate-y-[-1px] animate-pulse rounded-full bg-brand-teal-light align-middle"
                       aria-hidden
                     />
                   )}
@@ -214,7 +214,7 @@ export default function PinDropCard({
                   type="button"
                   data-testid="my-location"
                   onClick={onMyLocation}
-                  className="shrink-0 rounded-full bg-sky-400 px-3 py-2 text-[11px] font-extrabold text-zinc-950"
+                  className="shrink-0 rounded-full bg-brand-teal px-3 py-2 text-[11px] font-extrabold text-zinc-950"
                 >
                   My Location
                 </button>
@@ -285,7 +285,7 @@ export default function PinDropCard({
                   onChange={(event) => setNote(event.target.value)}
                   placeholder="Optional note"
                   aria-label="Optional note"
-                  className="min-w-0 flex-1 rounded-xl border border-white/10 bg-black/25 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-sky-400/50"
+                  className="min-w-0 flex-1 rounded-xl border border-white/10 bg-black/25 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-brand-teal/50"
                 />
               ) : (
                 <button
@@ -332,7 +332,7 @@ export default function PinDropCard({
                 type="submit"
                 data-testid="drop-trooper-pin"
                 disabled={busy || !pin}
-                className="flex-1 rounded-2xl bg-sky-400 py-3.5 text-sm font-extrabold text-zinc-950 disabled:opacity-50"
+                className="flex-1 rounded-2xl bg-brand-teal py-3.5 text-sm font-extrabold text-zinc-950 disabled:opacity-50"
               >
                 {busy
                   ? "Dropping…"

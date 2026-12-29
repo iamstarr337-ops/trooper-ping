@@ -40,7 +40,7 @@ export default function PaywallModal({
         </div>
         <div className="flex items-start justify-between mb-3">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-wider text-sky-400">
+            <p className="text-xs font-semibold uppercase tracking-wider text-brand-magenta">
               TrooperPing Pro
             </p>
             <h2 className="text-xl font-extrabold tracking-tight mt-1">
@@ -77,19 +77,19 @@ export default function PaywallModal({
               </li>
             </ul>
           </div>
-          <div className="rounded-2xl border border-sky-400/30 bg-sky-500/10 px-4 py-3">
-            <p className="text-[11px] font-bold uppercase tracking-wider text-sky-300">
+          <div className="rounded-2xl border border-brand-magenta/30 bg-brand-magenta/10 px-4 py-3">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-brand-magenta-light">
               Pro · $5.99/mo
             </p>
             <ul className="mt-2 space-y-1.5 text-sm text-zinc-200">
               <li className="flex gap-2">
-                <Check size={16} strokeWidth={2} className="mt-0.5 shrink-0 text-sky-400" aria-hidden /> Live trooper locations on the map
+                <Check size={16} strokeWidth={2} className="mt-0.5 shrink-0 text-brand-magenta" aria-hidden /> Live trooper locations on the map
               </li>
               <li className="flex gap-2">
-                <Check size={16} strokeWidth={2} className="mt-0.5 shrink-0 text-sky-400" aria-hidden /> Exact distances &amp; real-time alerts
+                <Check size={16} strokeWidth={2} className="mt-0.5 shrink-0 text-brand-magenta" aria-hidden /> Exact distances &amp; real-time alerts
               </li>
               <li className="flex gap-2">
-                <Check size={16} strokeWidth={2} className="mt-0.5 shrink-0 text-sky-400" aria-hidden /> Flag inaccurate pings
+                <Check size={16} strokeWidth={2} className="mt-0.5 shrink-0 text-brand-magenta" aria-hidden /> Flag inaccurate pings
               </li>
             </ul>
           </div>
@@ -113,7 +113,7 @@ export default function PaywallModal({
           type="button"
           disabled={busy}
           onClick={onSubscribe}
-          className="w-full rounded-xl bg-gradient-to-b from-sky-400 to-sky-600 text-zinc-950 font-extrabold text-base py-3.5 shadow-[0_8px_28px_rgba(14,165,233,0.4)] disabled:opacity-50 active:scale-[0.98] transition"
+          className="w-full rounded-xl bg-gradient-to-b from-brand-magenta to-brand-magenta-hover text-zinc-950 font-extrabold text-base py-3.5 shadow-[0_8px_28px_rgb(var(--brand-magenta-rgb)/0.4)] disabled:opacity-50 active:scale-[0.98] transition"
         >
           {busy ? "Redirecting…" : "Unlock Pro — $5.99/mo"}
         </button>

@@ -50,7 +50,7 @@ export default function HeatmapLayersControl({
           onClick={onToggle}
           disabled={loading}
           className={`shrink-0 rounded-full px-3 py-2 text-[12px] font-extrabold ${
-            enabled ? "bg-sky-400 text-zinc-950" : "bg-white/10 text-zinc-100"
+            enabled ? "bg-brand-teal text-zinc-950" : "bg-white/10 text-zinc-100"
           }`}
         >
           {loading ? "Loading…" : enabled ? "On" : "Off"}
@@ -86,7 +86,7 @@ export default function HeatmapLayersControl({
         <button
           type="button"
           onClick={onSubscribe}
-          className="mt-2 w-full rounded-2xl bg-white/10 px-3 py-2 text-[12px] font-bold text-zinc-100"
+          className="mt-2 w-full rounded-2xl bg-brand-magenta px-3 py-2 text-[12px] font-extrabold text-zinc-950"
         >
           Unlock full-detail hotspots with Pro
         </button>

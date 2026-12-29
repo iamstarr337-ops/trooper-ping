@@ -78,7 +78,7 @@ import {
 const MapView = dynamic(() => import("./MapView"), {
   ssr: false,
   loading: () => (
-    <div className="h-full w-full flex items-center justify-center bg-zinc-950 text-zinc-400">
+    <div className="h-full w-full flex items-center justify-center bg-zinc-950 text-brand-teal">
       Loading map…
     </div>
   ),
@@ -1297,7 +1297,7 @@ export default function TrooperPingApp() {
                 className="h-[22px] w-[22px] shrink-0 rounded-full object-cover ring-1 ring-amber-500/40"
               />
               <span className="min-w-0 truncate text-[11px] font-extrabold tracking-tight">
-                Trooper<span className="text-sky-400">Ping</span>
+                Trooper<span className="text-brand-teal">Ping</span>
                 <span className="font-semibold text-zinc-300">
                   {" · "}
                   {status.startsWith("Could")
@@ -1439,7 +1439,7 @@ export default function TrooperPingApp() {
               aria-label="Compass and heading"
               onClick={() => void onCompassTap()}
               className={`tp-glass tp-edge-btn pointer-events-auto flex flex-col items-center rounded-2xl px-2 py-1.5 shadow-lg ${
-                headingUp ? "ring-2 ring-sky-400/70" : ""
+                headingUp ? "ring-2 ring-brand-teal/70" : ""
               }`}
             >
               <span className="relative flex h-8 w-8 items-center justify-center">
@@ -1466,7 +1466,7 @@ export default function TrooperPingApp() {
               }}
               disabled={gps.tracking && userPos == null}
               className={`tp-glass tp-edge-btn pointer-events-auto flex flex-col items-center rounded-2xl px-2 py-1.5 shadow-lg ${
-                followUser ? "text-sky-300" : ""
+                followUser ? "text-brand-teal" : ""
               }`}
             >
               <LocateFixed size={18} strokeWidth={2} aria-hidden />
@@ -1493,7 +1493,7 @@ export default function TrooperPingApp() {
               <Layers size={16} strokeWidth={2} aria-hidden />
               Layers
               {showCameras && visibleCameras.length > 0 && (
-                <span className="rounded-full bg-sky-400 px-1.5 text-[10px] font-black text-zinc-950">
+                <span className="rounded-full bg-brand-teal px-1.5 text-[10px] font-black text-zinc-950">
                   {visibleCameras.length > 99 ? "99+" : visibleCameras.length}
                 </span>
               )}
