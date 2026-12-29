@@ -5,6 +5,7 @@ import { distanceKm } from "@/lib/geo";
 import { MAX_NOTE_LENGTH, type PingType } from "@/lib/types";
 import { formatCoordinateLabel } from "@/lib/reversePlace";
 import { Car, Gauge, MapPin } from "lucide-react";
+import TrustedReporterBadge from "./TrustedReporterBadge";
 
 const REVERSE_DEBOUNCE_MS = 500;
 const AWAY_FROM_GPS_KM = 0.05;
@@ -22,6 +23,7 @@ interface PinDropCardProps {
     anonymous: boolean;
     label: string;
   }) => Promise<void>;
+  trustedReporter?: boolean;
 }
 
 export default function PinDropCard({
@@ -30,6 +32,7 @@ export default function PinDropCard({
   onMyLocation,
   onCancel,
   onSubmit,
+  trustedReporter = false,
 }: PinDropCardProps) {
   const [type, setType] = useState<PingType>("moving");
   const [noteOpen, setNoteOpen] = useState(false);
@@ -218,9 +221,12 @@ export default function PinDropCard({
               )}
             </div>
 
-            <p className="mt-2 text-[11px] font-medium text-zinc-400">
-              Pan the map or tap a spot. No typing needed.
-            </p>
+            <div className="mt-2 flex items-center justify-between gap-2">
+              <p className="text-[11px] font-medium text-zinc-400">
+                Pan the map or tap a spot. No typing needed.
+              </p>
+              <TrustedReporterBadge visible={trustedReporter} />
+            </div>
 
             <div className="mt-2 grid grid-cols-3 gap-1.5">
               <button

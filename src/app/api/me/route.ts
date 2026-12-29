@@ -1,9 +1,6 @@
 import { NextResponse } from "next/server";
 import { getSessionFromCookies } from "@/lib/session";
-import {
-  attachDeviceCookie,
-  resolveDeviceId,
-} from "@/lib/device";
+import { attachDeviceCookie, resolveDeviceId } from "@/lib/device";
 import {
   earlyReporterRemaining,
   linkCustomerToDevice,
@@ -11,6 +8,11 @@ import {
   EARLY_REPORTER_CAP,
 } from "@/lib/growth";
 import { appUrl } from "@/lib/stripe";
+import {
+  attachReporterCookie,
+  resolveReporterIdentity,
+} from "@/lib/reporter";
+import { isTrustedReporter } from "@/lib/trustStore";
 
 export async function GET() {
   const { deviceId, minted } = resolveDeviceId();
@@ -23,6 +25,7 @@ export async function GET() {
   const growth = publicGrowthState(deviceId);
   const grantExpiresAt = growth.grantExpiresAt;
   const subscribed = access.stripeSubscribed || growth.grantActive;
+  const identity = resolveReporterIdentity({ deviceId, minted });
 
   const res = NextResponse.json({
     subscribed,
@@ -37,8 +40,10 @@ export async function GET() {
     earlyReporterRemaining: growth.earlyReporterRemaining ?? earlyReporterRemaining(),
     earlyReporterCap: EARLY_REPORTER_CAP,
     firstPingAt: growth.firstPingAt,
+    trustedReporter: isTrustedReporter(identity.reporterId),
   });
 
   attachDeviceCookie(res, deviceId, minted);
+  attachReporterCookie(res, identity);
   return res;
 }

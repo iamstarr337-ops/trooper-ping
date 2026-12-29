@@ -13,6 +13,9 @@ import { formatDistanceMiles } from "@/lib/places";
 import { distanceKm } from "@/lib/geo";
 import type { MapStyleId } from "@/lib/mapStyles";
 import AddToHomeScreen from "./AddToHomeScreen";
+import HeatmapLayersControl from "./HeatmapLayersControl";
+import TrustedReporterBadge from "./TrustedReporterBadge";
+import type { HeatmapFilter } from "@/lib/heatmapShared";
 import {
   Camera as CameraIcon,
   Map,
@@ -52,6 +55,13 @@ interface LayersSheetProps {
   onPickPing: (ping: Ping) => void;
   onSubscribe: () => void;
   onManageBilling: () => void;
+  heatmapEnabled: boolean;
+  heatmapLoading: boolean;
+  heatmapFilter: HeatmapFilter;
+  heatmapSparse: boolean;
+  onToggleHeatmap: () => void;
+  onHeatmapFilter: (filter: HeatmapFilter) => void;
+  trustedReporter?: boolean;
   onInviteFriends: () => void;
 }
 
@@ -95,6 +105,13 @@ export default function LayersSheet({
   onPickPing,
   onSubscribe,
   onManageBilling,
+  heatmapEnabled,
+  heatmapLoading,
+  heatmapFilter,
+  heatmapSparse,
+  onToggleHeatmap,
+  onHeatmapFilter,
+  trustedReporter = false,
   onInviteFriends,
 }: LayersSheetProps) {
   const sortedPings = useMemo(() => {
@@ -251,6 +268,17 @@ export default function LayersSheet({
                 </p>
               )}
             </section>
+
+            <HeatmapLayersControl
+              enabled={heatmapEnabled}
+              loading={heatmapLoading}
+              filter={heatmapFilter}
+              sparse={heatmapSparse}
+              subscribed={subscribed}
+              onToggle={onToggleHeatmap}
+              onFilter={onHeatmapFilter}
+              onSubscribe={onSubscribe}
+            />
 
             <section className="rounded-[20px] border border-white/10 bg-black/20 p-3">
               <div className="mb-2 flex items-start gap-3">
@@ -427,6 +455,7 @@ export default function LayersSheet({
                           : "Complimentary Pro, privacy, and terms"
                         : "Upgrade to Pro $5.99/mo, privacy, and terms"}
                   </p>
+                  <TrustedReporterBadge visible={trustedReporter} className="mt-1.5" />
                 </div>
               </div>
               {stripeSubscribed ? (

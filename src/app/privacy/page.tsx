@@ -85,7 +85,12 @@ export default function PrivacyPage() {
             Reports you submit may be shown to other users on the map. Reports
             may be anonymous. We may rate-limit, fade, expire, flag, or remove
             pings (including after community flags). Soft fade is typically
-            around 45 minutes; hard expire around 2 hours.
+            around 45 minutes; hard expire around 2 hours. After a live ping
+            leaves the map, we may keep an anonymized location and time so the
+            hotspot heat map can show aggregated patterns. Those history
+            records do not include reporter identity. A reporter cookie or
+            subscription id may be used to score report reliability and to
+            rate-limit submissions; that score is not shown to other drivers.
           </p>
 
           <h3 className="text-zinc-100 font-semibold pt-2">

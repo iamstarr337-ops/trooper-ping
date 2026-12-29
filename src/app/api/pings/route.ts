@@ -14,6 +14,10 @@ import {
   recordFirstPing,
 } from "@/lib/growth";
 import {
+  attachReporterCookie,
+  resolveReporterIdentity,
+} from "@/lib/reporter";
+import {
   DEFAULT_RADIUS_KM,
   MAX_NOTE_LENGTH,
   parsePingType,
@@ -101,12 +105,18 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  const rl = rateLimit(`post:${clientKey(req)}`, 5, 15 * 60_000);
+  const identity = resolveReporterIdentity();
+  const ipLimit = rateLimit(`post:${clientKey(req)}`, 5, 15 * 60_000);
+  const userLimit = rateLimit(`post-user:${identity.reporterId}`, 4, 15 * 60_000);
+  const hourLimit = rateLimit(`post-user-hour:${identity.reporterId}`, 8, 60 * 60_000);
+  const rl = !ipLimit.ok ? ipLimit : !userLimit.ok ? userLimit : hourLimit;
   if (!rl.ok) {
-    return NextResponse.json(
+    const res = NextResponse.json(
       { error: "rate_limited", retryAfterSec: rl.retryAfterSec },
       { status: 429, headers: { "Retry-After": String(rl.retryAfterSec) } }
     );
+    attachDeviceCookie(res, identity.deviceId, identity.deviceMinted);
+    return attachReporterCookie(res, identity);
   }
 
   let body: unknown;
@@ -134,8 +144,16 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const ping = createPing({ lat, lng, type, note: note || undefined, anonymous });
-  const { deviceId, minted } = resolveDeviceId();
+  const ping = createPing({
+    lat,
+    lng,
+    type,
+    note: note || undefined,
+    anonymous,
+    reporterId: identity.reporterId,
+  });
+  const deviceId = identity.deviceId;
+  const minted = identity.deviceMinted;
   const access = getSessionFromCookies();
   const refFromBody = typeof b.ref === "string" ? b.ref : null;
   const growth = recordFirstPing(deviceId, {
@@ -168,10 +186,10 @@ export async function POST(req: NextRequest) {
       { status: 201 }
     );
     attachDeviceCookie(res, deviceId, minted);
-    return res;
+    return attachReporterCookie(res, identity);
   }
 
   const res = NextResponse.json({ ping, growth: growthPayload }, { status: 201 });
   attachDeviceCookie(res, deviceId, minted);
-  return res;
+  return attachReporterCookie(res, identity);
 }
