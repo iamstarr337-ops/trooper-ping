@@ -58,7 +58,7 @@ export default function ManeuverBanner({
           aria-expanded={stepsOpen}
           className="flex w-full items-center gap-3 px-3 py-3 text-left"
         >
-          <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-sky-400 text-zinc-950">
+          <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-brand-teal text-zinc-950">
             <ManeuverIcon
               type={arrived ? "arrive" : step?.maneuverType}
               modifier={arrived ? null : step?.maneuverModifier}
@@ -79,7 +79,7 @@ export default function ManeuverBanner({
               {instruction}
             </span>
             {showStreet && (
-              <span className="mt-0.5 block truncate text-[12px] font-semibold text-sky-100/80">
+              <span className="mt-0.5 block truncate text-[12px] font-semibold text-brand-teal-light/80">
                 {street}
               </span>
             )}
@@ -87,7 +87,7 @@ export default function ManeuverBanner({
         </button>
         {thenLabel && (
           <div className="border-t border-white/10 px-3 py-1.5 text-[12px] font-semibold text-zinc-200">
-            <span className="mr-1 text-sky-300">Then</span>
+            <span className="mr-1 text-brand-teal">Then</span>
             <span className="truncate">{thenLabel}</span>
           </div>
         )}
@@ -105,12 +105,12 @@ export default function ManeuverBanner({
                 key={`${item.location[0]}-${item.location[1]}-${index}`}
                 id={`nav-step-${index}`}
                 className={`flex items-center gap-2 rounded-2xl px-2 py-2 ${
-                  current ? "bg-sky-400/20" : ""
+                  current ? "bg-brand-teal/20" : ""
                 }`}
               >
                 <span
                   className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
-                    current ? "bg-sky-400 text-zinc-950" : "bg-white/10 text-white"
+                    current ? "bg-brand-teal text-zinc-950" : "bg-white/10 text-white"
                   }`}
                 >
                   <span className="scale-75">

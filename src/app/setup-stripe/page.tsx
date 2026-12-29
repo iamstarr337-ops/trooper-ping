@@ -41,7 +41,7 @@ export default function SetupStripePage() {
   return (
     <main className="flex min-h-screen items-center justify-center bg-zinc-950 px-5 py-10 text-zinc-100">
       <section className="w-full max-w-lg rounded-2xl border border-zinc-800 bg-zinc-900 p-6 shadow-2xl sm:p-8">
-        <p className="mb-2 text-xs font-semibold uppercase tracking-[0.2em] text-sky-400">
+        <p className="mb-2 text-xs font-semibold uppercase tracking-[0.2em] text-brand-teal">
           TrooperPing setup
         </p>
         <h1 className="text-2xl font-bold tracking-tight">Connect Stripe</h1>
@@ -61,7 +61,7 @@ export default function SetupStripePage() {
               value={secretKey}
               onChange={(event) => setSecretKey(event.target.value)}
               placeholder="sk_test_..."
-              className="mt-2 w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-3 font-mono text-sm text-zinc-100 outline-none transition placeholder:text-zinc-600 focus:border-sky-500 focus:ring-1 focus:ring-sky-500"
+              className="mt-2 w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-3 font-mono text-sm text-zinc-100 outline-none transition placeholder:text-zinc-600 focus:border-brand-teal focus:ring-1 focus:ring-brand-teal"
             />
           </label>
 
@@ -75,14 +75,14 @@ export default function SetupStripePage() {
               value={publishableKey}
               onChange={(event) => setPublishableKey(event.target.value)}
               placeholder="pk_test_..."
-              className="mt-2 w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-3 font-mono text-sm text-zinc-100 outline-none transition placeholder:text-zinc-600 focus:border-sky-500 focus:ring-1 focus:ring-sky-500"
+              className="mt-2 w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-3 font-mono text-sm text-zinc-100 outline-none transition placeholder:text-zinc-600 focus:border-brand-teal focus:ring-1 focus:ring-brand-teal"
             />
           </label>
 
           <button
             type="submit"
             disabled={status === "saving"}
-            className="w-full rounded-lg bg-sky-500 px-4 py-3 font-semibold text-zinc-950 transition hover:bg-sky-400 disabled:cursor-wait disabled:opacity-60"
+            className="w-full rounded-lg bg-brand-teal px-4 py-3 font-semibold text-zinc-950 transition hover:bg-brand-teal-hover disabled:cursor-wait disabled:opacity-60"
           >
             {status === "saving" ? "Saving…" : "Save Stripe test keys"}
           </button>

@@ -508,7 +508,7 @@ export default function CameraFeed({ camera }: { camera: Camera }) {
             <div className="flex items-start justify-between gap-2 px-3 py-2">
               <div className="min-w-0">
                 <div className="mb-1 flex flex-wrap items-center gap-2">
-                  <span className="rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-extrabold tracking-wider text-sky-200">
+                  <span className="rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-extrabold tracking-wider text-brand-teal-light">
                     {camera.state}
                   </span>
                   {mode !== "info" && (
@@ -610,7 +610,7 @@ export default function CameraFeed({ camera }: { camera: Camera }) {
     >
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
-          <span className="rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-extrabold tracking-wider text-sky-200">
+          <span className="rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-extrabold tracking-wider text-brand-teal-light">
             {camera.state}
           </span>
           {mode !== "info" && (
@@ -727,7 +727,7 @@ export default function CameraFeed({ camera }: { camera: Camera }) {
                 href={sourceUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="mt-3 inline-flex w-full items-center justify-center rounded-2xl bg-sky-400 py-3 text-sm font-extrabold text-zinc-950"
+                className="mt-3 inline-flex w-full items-center justify-center rounded-2xl bg-brand-teal py-3 text-sm font-extrabold text-zinc-950"
               >
                 Open Official DOT Feed
               </a>

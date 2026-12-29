@@ -10,6 +10,7 @@ import { Ping, pingOpacity } from "@/lib/types";
 import type { Camera } from "@/lib/cameras/types";
 import type { PlaceResult } from "@/lib/places";
 import type { NavRoute } from "@/lib/navigation";
+import { BRAND_TEAL } from "@/lib/brand";
 import { distanceKm } from "@/lib/geo";
 import { metersBetween } from "@/lib/gpsSpeed";
 import {
@@ -340,7 +341,7 @@ function ensureNavLayers(
               "#f97316",
               "severe",
               "#ef4444",
-              "#38bdf8",
+              BRAND_TEAL,
             ],
             "line-width": 6.5,
             "line-opacity": 1,
@@ -385,7 +386,7 @@ function ensureNavLayers(
         "line-color": [
           "case",
           ["==", ["get", "active"], 1],
-          "#38bdf8",
+          BRAND_TEAL,
           "#94a3b8",
         ],
         "line-width": ["case", ["==", ["get", "active"], 1], 6.5, 4],
@@ -419,7 +420,7 @@ function ensureNavLayers(
           "#f97316",
           "severe",
           "#ef4444",
-          "#38bdf8",
+          BRAND_TEAL,
         ],
         "line-width": 6.5,
         "line-opacity": 1,

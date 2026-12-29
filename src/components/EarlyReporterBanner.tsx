@@ -16,7 +16,7 @@ export default function EarlyReporterBanner({
       <div className="tp-glass pointer-events-auto flex max-w-[min(100%,22rem)] items-center gap-2 rounded-full py-1 pl-3 pr-1 shadow-lg">
         <p className="min-w-0 text-[11px] font-semibold leading-snug text-zinc-100">
           First 100 reporters get 30 days of Pro free
-          <span className="font-bold text-sky-300">
+          <span className="font-bold text-brand-magenta">
             {" "}
             · {remaining} left
           </span>

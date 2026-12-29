@@ -147,7 +147,7 @@ export default function AddToHomeScreen() {
             </div>
             <div className="mb-4 flex items-start justify-between gap-3">
               <div>
-                <p className="text-xs font-semibold uppercase tracking-wider text-sky-400">
+                <p className="text-xs font-semibold uppercase tracking-wider text-brand-teal">
                   TrooperPing
                 </p>
                 <h2
@@ -172,20 +172,20 @@ export default function AddToHomeScreen() {
             </p>
             <ol className="mb-5 space-y-3">
               <li className="flex gap-3 rounded-xl border border-zinc-700 bg-zinc-800/80 px-3.5 py-3">
-                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-sky-500 text-xs font-extrabold text-zinc-950">
+                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-brand-teal text-xs font-extrabold text-zinc-950">
                   1
                 </span>
                 <p className="text-sm leading-relaxed text-zinc-200">
                   Tap the <span className="font-bold text-white">Share</span>{" "}
                   button{" "}
-                  <span className="inline-flex items-center rounded-md border border-zinc-600 bg-zinc-900 px-1.5 py-0.5 font-semibold text-sky-300">
+                  <span className="inline-flex items-center rounded-md border border-zinc-600 bg-zinc-900 px-1.5 py-0.5 font-semibold text-brand-teal">
                     <Share size={14} strokeWidth={2} aria-hidden />
                   </span>{" "}
                   at the bottom of Safari.
                 </p>
               </li>
               <li className="flex gap-3 rounded-xl border border-zinc-700 bg-zinc-800/80 px-3.5 py-3">
-                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-sky-500 text-xs font-extrabold text-zinc-950">
+                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-brand-teal text-xs font-extrabold text-zinc-950">
                   2
                 </span>
                 <p className="text-sm leading-relaxed text-zinc-200">
@@ -198,7 +198,7 @@ export default function AddToHomeScreen() {
             <button
               type="button"
               onClick={() => setGuideOpen(false)}
-              className="w-full rounded-xl bg-gradient-to-b from-sky-400 to-sky-600 py-3 text-sm font-extrabold text-zinc-950 shadow-[0_8px_28px_rgba(14,165,233,0.4)]"
+              className="w-full rounded-xl bg-gradient-to-b from-brand-teal to-brand-teal-hover py-3 text-sm font-extrabold text-zinc-950 shadow-[0_8px_28px_rgb(var(--brand-teal-rgb)/0.4)]"
             >
               Got it
             </button>

@@ -148,7 +148,7 @@ export default function LayersSheet({
         <div className="tp-glass flex max-h-[min(78dvh,640px)] flex-col rounded-t-[24px] shadow-[0_-16px_48px_rgba(0,0,0,0.35)]">
           <div className="flex items-center justify-between px-4 pt-3 pb-2">
             <div>
-              <p className="text-[11px] font-bold uppercase tracking-wider text-sky-300">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-brand-teal">
                 TrooperPing
               </p>
               <h2 className="text-lg font-extrabold tracking-tight">Layers</h2>
@@ -166,7 +166,7 @@ export default function LayersSheet({
           <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-3 pb-[calc(var(--tp-safe-bottom)+16px)]">
             <section className="rounded-[20px] border border-white/10 bg-black/20 p-3">
               <div className="flex items-start gap-3">
-                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-sky-400/20 text-sky-200">
+                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-brand-teal/20 text-brand-teal-light">
                   <CameraIcon size={22} strokeWidth={2} aria-hidden />
                 </span>
                 <div className="min-w-0 flex-1">
@@ -181,7 +181,7 @@ export default function LayersSheet({
                   disabled={camerasLoading}
                   className={`shrink-0 rounded-full px-3 py-2 text-[12px] font-extrabold ${
                     showCameras
-                      ? "bg-sky-400 text-zinc-950"
+                      ? "bg-brand-teal text-zinc-950"
                       : "bg-white/10 text-zinc-100"
                   }`}
                 >
@@ -207,7 +207,7 @@ export default function LayersSheet({
                     onClick={() => onCameraStateFilter(state)}
                     className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-bold ${
                       cameraStateFilter === state
-                        ? "bg-sky-400 text-zinc-950"
+                        ? "bg-brand-teal text-zinc-950"
                         : "bg-white/10 text-zinc-200"
                     }`}
                   >
@@ -300,7 +300,7 @@ export default function LayersSheet({
                     onClick={() => onMapStyle(id)}
                     className={`rounded-2xl px-2 py-2.5 text-left ${
                       mapStyle === id
-                        ? "bg-sky-400 text-zinc-950"
+                        ? "bg-brand-teal text-zinc-950"
                         : "bg-white/10 text-zinc-100"
                     }`}
                   >
@@ -340,8 +340,10 @@ export default function LayersSheet({
                   onClick={subscribed ? onToggleVoice : onSubscribe}
                   className={`shrink-0 rounded-full px-3 py-2 text-[12px] font-extrabold ${
                     subscribed && voiceEnabled
-                      ? "bg-sky-400 text-zinc-950"
-                      : "bg-white/10 text-zinc-100"
+                      ? "bg-brand-teal text-zinc-950"
+                      : subscribed
+                        ? "bg-white/10 text-zinc-100"
+                        : "bg-brand-magenta text-zinc-950"
                   }`}
                 >
                   {subscribed ? (voiceEnabled ? "On" : "Muted") : "Pro"}
@@ -375,7 +377,7 @@ export default function LayersSheet({
                   <button
                     type="button"
                     onClick={onSubscribe}
-                    className="mt-3 w-full rounded-2xl bg-sky-400 py-2.5 text-sm font-extrabold text-zinc-950"
+                    className="mt-3 w-full rounded-2xl bg-brand-magenta py-2.5 text-sm font-extrabold text-zinc-950"
                   >
                     Unlock Pro — $5.99/mo
                   </button>
@@ -417,7 +419,7 @@ export default function LayersSheet({
 
             <section className="rounded-[20px] border border-white/10 bg-black/20 p-3">
               <div className="flex items-start gap-3">
-                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-sky-400/20 text-sky-200">
+                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-brand-magenta/20 text-brand-magenta-light">
                   <Share2 size={22} strokeWidth={2} aria-hidden />
                 </span>
                 <div className="min-w-0 flex-1">
@@ -431,7 +433,7 @@ export default function LayersSheet({
               <button
                 type="button"
                 onClick={onInviteFriends}
-                className="mt-3 w-full rounded-2xl bg-sky-400 px-3 py-3 text-left text-sm font-extrabold text-zinc-950"
+                className="mt-3 w-full rounded-2xl bg-brand-magenta px-3 py-3 text-left text-sm font-extrabold text-zinc-950"
               >
                 Invite friends
               </button>
@@ -439,7 +441,7 @@ export default function LayersSheet({
 
             <section className="rounded-[20px] border border-white/10 bg-black/20 p-3">
               <div className="mb-2 flex items-start gap-3">
-                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-violet-400/20 text-violet-200">
+                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-brand-magenta/20 text-brand-magenta-light">
                   <Star size={22} strokeWidth={2} aria-hidden />
                 </span>
                 <div>
@@ -470,7 +472,7 @@ export default function LayersSheet({
                 <button
                   type="button"
                   onClick={onSubscribe}
-                  className="mb-2 w-full rounded-2xl bg-sky-400 px-3 py-3 text-left text-sm font-extrabold text-zinc-950"
+                  className="mb-2 w-full rounded-2xl bg-brand-magenta px-3 py-3 text-left text-sm font-extrabold text-zinc-950"
                 >
                   {subscribed ? "Keep Pro — $5.99/mo" : "Upgrade to Pro $5.99/mo"}
                 </button>

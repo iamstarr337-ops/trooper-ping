@@ -11,7 +11,7 @@ export default function TermsPage() {
       <div className="max-w-lg mx-auto">
         <Link
           href="/"
-          className="text-sky-400 text-sm hover:underline mb-6 inline-flex items-center gap-1"
+          className="text-brand-teal text-sm hover:underline mb-6 inline-flex items-center gap-1"
         >
           <ArrowLeft size={16} strokeWidth={2} aria-hidden />
           Back to map
@@ -26,7 +26,7 @@ export default function TermsPage() {
           />
           <div>
             <h1 className="text-2xl font-extrabold mb-0.5">
-              Trooper<span className="text-sky-400">Ping</span>
+              Trooper<span className="text-brand-teal">Ping</span>
             </h1>
             <h2 className="text-lg text-zinc-400">Terms & Disclaimer</h2>
           </div>
@@ -74,7 +74,7 @@ export default function TermsPage() {
             <strong>Manage Billing</strong> portal, or by emailing{" "}
             <a
               href="mailto:support@trooperping.com"
-              className="text-sky-400 hover:underline"
+              className="text-brand-teal hover:underline"
             >
               support@trooperping.com
             </a>
@@ -99,7 +99,7 @@ export default function TermsPage() {
             Questions, billing support, or legal notices:{" "}
             <a
               href="mailto:support@trooperping.com"
-              className="text-sky-400 hover:underline"
+              className="text-brand-teal hover:underline"
             >
               support@trooperping.com
             </a>
@@ -108,7 +108,7 @@ export default function TermsPage() {
 
           <p>
             See also our{" "}
-            <Link href="/privacy" className="text-sky-400 hover:underline">
+            <Link href="/privacy" className="text-brand-teal hover:underline">
               Privacy Policy
             </Link>
             .

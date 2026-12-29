@@ -62,7 +62,7 @@ export default function FeatureCard({
             )}
             {camera && (
               <>
-                <p className="text-[11px] font-bold uppercase tracking-wider text-sky-300">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-brand-teal">
                   DOT camera · {camera.state}
                 </p>
                 <h2 className="text-lg font-extrabold tracking-tight leading-snug">
@@ -132,7 +132,7 @@ export default function FeatureCard({
             type="button"
             onClick={onDirections}
             data-testid="place-directions"
-            className="mt-3 w-full rounded-2xl bg-sky-400 py-3 text-sm font-extrabold text-zinc-950"
+            className="mt-3 w-full rounded-2xl bg-brand-teal py-3 text-sm font-extrabold text-zinc-950"
           >
             Directions
           </button>

@@ -51,7 +51,7 @@ export default function Speedometer({
             overLimit
               ? "text-red-500"
               : active
-                ? "text-amber-200"
+                ? "text-brand-teal"
                 : "text-zinc-200"
           }`}
         >
@@ -59,7 +59,7 @@ export default function Speedometer({
         </p>
         <p
           className={`text-[9px] font-bold uppercase tracking-wider ${
-            overLimit ? "text-red-400" : "text-amber-300"
+            overLimit ? "text-red-400" : "text-brand-teal"
           }`}
         >
           mph
@@ -82,7 +82,7 @@ export default function Speedometer({
     >
       <div
         className={`tp-glass flex h-[78px] w-[78px] flex-col items-center justify-center rounded-[22px] ${
-          active ? "ring-2 ring-amber-400/35" : ""
+          active ? "ring-2 ring-brand-teal/35" : ""
         }`}
       >
         <span
@@ -94,7 +94,7 @@ export default function Speedometer({
         </span>
         <span
           className={`mt-0.5 text-[10px] font-bold uppercase tracking-wider ${
-            overLimit ? "text-red-400" : "text-amber-300"
+            overLimit ? "text-red-400" : "text-brand-teal"
           }`}
         >
           mph

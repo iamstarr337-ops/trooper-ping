@@ -67,7 +67,7 @@ export default function NavTripBar({
 
         <div className="flex items-center gap-2">
           <div className="min-w-0 flex-1">
-            <p className="text-[10px] font-bold uppercase tracking-wider text-sky-300">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-brand-teal">
               {arrived ? "Arrived" : "Arrive"}
             </p>
             <p className="text-[22px] font-black leading-none tabular-nums">{etaLabel}</p>
@@ -101,7 +101,7 @@ export default function NavTripBar({
               onClick={onReport}
               data-testid="nav-report-trooper"
               aria-label="Ping A Trooper Sighting"
-              className="inline-flex shrink-0 items-center gap-1 rounded-2xl bg-gradient-to-b from-sky-400 to-sky-600 px-2.5 py-2 text-[12px] font-extrabold text-zinc-950"
+              className="inline-flex shrink-0 items-center gap-1 rounded-2xl bg-gradient-to-b from-brand-teal to-brand-teal-hover px-2.5 py-2 text-[12px] font-extrabold text-zinc-950"
             >
               <MapPin size={16} strokeWidth={2} aria-hidden />
               Ping

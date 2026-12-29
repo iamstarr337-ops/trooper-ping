@@ -24,7 +24,7 @@ export default function InviteFriendsCard({
     >
       <div className="tp-glass pointer-events-auto w-full max-w-md rounded-[20px] px-4 py-3 shadow-xl">
         <div className="flex items-start gap-3">
-          <span className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-sky-400/20 text-sky-200">
+          <span className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-brand-magenta/20 text-brand-magenta-light">
             <Share2 size={20} strokeWidth={2} aria-hidden />
           </span>
           <div className="min-w-0 flex-1">
@@ -40,7 +40,7 @@ export default function InviteFriendsCard({
               <button
                 type="button"
                 onClick={onInvite}
-                className="flex-1 rounded-2xl bg-sky-400 py-2 text-[12px] font-extrabold text-zinc-950"
+                className="flex-1 rounded-2xl bg-brand-magenta py-2 text-[12px] font-extrabold text-zinc-950"
               >
                 Share invite
               </button>
