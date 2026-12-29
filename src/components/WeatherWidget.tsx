@@ -2,17 +2,6 @@
 
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import {
-  AlertTriangle,
-  Cloud,
-  CloudFog,
-  CloudLightning,
-  CloudMoon,
-  CloudRain,
-  CloudSnow,
-  Moon,
-  Sun,
-} from "lucide-react";
-import {
   shortConditionLabel,
   type LocalWeather,
   type WeatherCondition,
@@ -24,43 +13,106 @@ interface WeatherWidgetProps {
   navLive: boolean;
 }
 
-function WeatherIcon({
+function ConditionGlyph({
   condition,
+  alert,
   size,
 }: {
   condition: WeatherCondition;
+  alert?: boolean;
   size: number;
 }) {
-  const props = { size, strokeWidth: 2.1, "aria-hidden": true as const };
-  switch (condition) {
-    case "sunny":
-      return <Sun {...props} />;
-    case "clear-night":
-      return <Moon {...props} />;
-    case "cloudy":
-      return <Cloud {...props} />;
-    case "rain":
-      return <CloudRain {...props} />;
-    case "storm":
-      return <CloudLightning {...props} />;
-    case "snow":
-      return <CloudSnow {...props} />;
-    case "fog":
-      return <CloudFog {...props} />;
-  }
-}
-
-function HourIcon({
-  condition,
-  isDaytime,
-}: {
-  condition: WeatherCondition;
-  isDaytime: boolean;
-}) {
-  if (condition === "cloudy" && !isDaytime) {
-    return <CloudMoon size={14} strokeWidth={2.1} aria-hidden />;
-  }
-  return <WeatherIcon condition={condition} size={14} />;
+  const stroke = "rgba(225,232,255,0.92)";
+  const fill = "rgba(225,232,255,0.22)";
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 32 32"
+      aria-hidden
+      className="tp-wx-glyph"
+      shapeRendering="geometricPrecision"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      {alert ? (
+        <>
+          <path
+            d="M16 5.5 28 26.5H4L16 5.5Z"
+            fill={fill}
+            stroke={stroke}
+            strokeWidth="1.6"
+            strokeLinejoin="round"
+          />
+          <path
+            d="M16 13v6.2"
+            stroke={stroke}
+            strokeWidth="1.8"
+            strokeLinecap="round"
+          />
+          <circle cx="16" cy="22.4" r="1.15" fill={stroke} />
+        </>
+      ) : condition === "sunny" ? (
+        <>
+          <circle cx="16" cy="16" r="6.2" fill={fill} stroke={stroke} strokeWidth="1.6" />
+          {[0, 45, 90, 135, 180, 225, 270, 315].map((deg) => (
+            <path
+              key={deg}
+              d="M16 4.2v3.1"
+              stroke={stroke}
+              strokeWidth="1.6"
+              strokeLinecap="round"
+              transform={`rotate(${deg} 16 16)`}
+            />
+          ))}
+        </>
+      ) : condition === "clear-night" ? (
+        <path
+          d="M19.8 6.4A9.4 9.4 0 1 0 25.6 22 7.6 7.6 0 0 1 19.8 6.4Z"
+          fill={fill}
+          stroke={stroke}
+          strokeWidth="1.6"
+          strokeLinejoin="round"
+        />
+      ) : condition === "cloudy" ? (
+        <>
+          <circle cx="12.2" cy="17.4" r="5.1" fill={fill} stroke={stroke} strokeWidth="1.5" />
+          <circle cx="18.6" cy="15.2" r="6.2" fill={fill} stroke={stroke} strokeWidth="1.5" />
+          <circle cx="21.4" cy="19.2" r="4.4" fill={fill} stroke={stroke} strokeWidth="1.5" />
+        </>
+      ) : condition === "rain" ? (
+        <>
+          <circle cx="12.4" cy="14.2" r="4.6" fill={fill} stroke={stroke} strokeWidth="1.5" />
+          <circle cx="18.8" cy="13.2" r="5.6" fill={fill} stroke={stroke} strokeWidth="1.5" />
+          <path d="M11 22.2v3.4M16 21.4v4.2M21 22.2v3.4" stroke={stroke} strokeWidth="1.6" strokeLinecap="round" />
+        </>
+      ) : condition === "storm" ? (
+        <>
+          <circle cx="12.4" cy="13.6" r="4.6" fill={fill} stroke={stroke} strokeWidth="1.5" />
+          <circle cx="18.8" cy="12.6" r="5.6" fill={fill} stroke={stroke} strokeWidth="1.5" />
+          <path
+            d="M16.8 18.2 13.6 24h3.1l-1.2 4.2 5.2-7.2h-3.2l1.3-2.8Z"
+            fill={fill}
+            stroke={stroke}
+            strokeWidth="1.3"
+            strokeLinejoin="round"
+          />
+        </>
+      ) : condition === "snow" ? (
+        <>
+          <circle cx="12.4" cy="14" r="4.6" fill={fill} stroke={stroke} strokeWidth="1.5" />
+          <circle cx="18.8" cy="13" r="5.6" fill={fill} stroke={stroke} strokeWidth="1.5" />
+          <circle cx="11.4" cy="23.2" r="1.15" fill={stroke} />
+          <circle cx="16" cy="24.4" r="1.15" fill={stroke} />
+          <circle cx="20.6" cy="23.2" r="1.15" fill={stroke} />
+        </>
+      ) : (
+        <>
+          <path d="M7 13.5h18M5.5 17.5h21M8 21.5h16" stroke={stroke} strokeWidth="1.7" strokeLinecap="round" />
+        </>
+      )}
+    </svg>
+  );
 }
 
 function formatHour(startTime: string): string {
@@ -73,6 +125,11 @@ function paletteClass(weather: LocalWeather): string {
   if (weather.alertLevel === "warning") return "tp-wx-warning";
   if (weather.alertLevel === "watch") return "tp-wx-watch";
   return `tp-wx-teal tp-wx-accent-${weather.condition}`;
+}
+
+function highLow(weather: LocalWeather): { high: number; low: number } {
+  const temps = [weather.tempF, ...weather.hourly.map((hour) => hour.tempF)];
+  return { high: Math.max(...temps), low: Math.min(...temps) };
 }
 
 const WX_GAP_PX = 8;
@@ -105,16 +162,51 @@ function clearWeatherLayoutVars() {
 }
 
 function Discs({ grainId }: { grainId: string }) {
+  const grainRef = useRef<SVGSVGElement>(null);
+
+  useLayoutEffect(() => {
+    const svg = grainRef.current;
+    const parent = svg?.parentElement;
+    if (!svg || !parent) return;
+
+    const paint = () => {
+      const dpr = Math.min(window.devicePixelRatio || 1, 3);
+      const width = Math.max(1, Math.round(parent.clientWidth * dpr));
+      const height = Math.max(1, Math.round(parent.clientHeight * dpr));
+      svg.setAttribute("width", String(width));
+      svg.setAttribute("height", String(height));
+      svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
+    };
+
+    paint();
+    const observer = new ResizeObserver(paint);
+    observer.observe(parent);
+    return () => observer.disconnect();
+  }, []);
+
   return (
     <span className="tp-wx-scene" aria-hidden>
       <span className="tp-wx-disc tp-wx-disc-teal" />
       <span className="tp-wx-disc tp-wx-disc-peri" />
-      <svg className="tp-wx-grain" aria-hidden>
-        <filter id={grainId} x="0" y="0" width="100%" height="100%">
+      <svg
+        ref={grainRef}
+        className="tp-wx-grain"
+        aria-hidden
+        preserveAspectRatio="none"
+      >
+        <filter
+          id={grainId}
+          x="0"
+          y="0"
+          width="100%"
+          height="100%"
+          filterUnits="objectBoundingBox"
+          colorInterpolationFilters="sRGB"
+        >
           <feTurbulence
             type="fractalNoise"
-            baseFrequency="0.85"
-            numOctaves="2"
+            baseFrequency="1.85"
+            numOctaves="3"
             stitchTiles="stitch"
           />
           <feColorMatrix type="saturate" values="0" />
@@ -140,6 +232,7 @@ export default function WeatherWidget({
   const grainSafeId = labelId.replace(/:/g, "");
   const grainChipId = `tp-wx-grain-chip-${grainSafeId}`;
   const grainCardId = `tp-wx-grain-card-${grainSafeId}`;
+  const range = highLow(weather);
 
   useEffect(() => {
     const sync = () => setPaused(document.hidden);
@@ -257,30 +350,28 @@ export default function WeatherWidget({
         >
           <Discs grainId={grainChipId} />
           <span className="tp-wx-glass">
-            <span className="tp-wx-icon">
-              {weather.alertLevel !== "none" ? (
-                <AlertTriangle
-                  size={compact ? 14 : 16}
-                  strokeWidth={2.2}
-                  aria-hidden
-                />
-              ) : (
-                <WeatherIcon
-                  condition={weather.condition}
-                  size={compact ? 14 : 16}
-                />
+            <ConditionGlyph
+              condition={weather.condition}
+              alert={weather.alertLevel !== "none"}
+              size={compact ? 18 : 22}
+            />
+            <span className="tp-wx-copy">
+              <span className="tp-wx-temp">{weather.tempF}°</span>
+              {!compact && (
+                <>
+                  <span className="tp-wx-cond">
+                    {weather.alertLevel === "warning"
+                      ? "Warning"
+                      : weather.alertLevel === "watch"
+                        ? "Watch"
+                        : conditionLabel}
+                  </span>
+                  <span className="tp-wx-range">
+                    H {range.high}° · L {range.low}°
+                  </span>
+                </>
               )}
             </span>
-            <span className="tp-wx-temp">{weather.tempF}°</span>
-            {!compact && (
-              <span className="tp-wx-cond">
-                {weather.alertLevel === "warning"
-                  ? "Warning"
-                  : weather.alertLevel === "watch"
-                    ? "Watch"
-                    : conditionLabel}
-              </span>
-            )}
           </span>
         </button>
 
@@ -294,10 +385,13 @@ export default function WeatherWidget({
             <Discs grainId={grainCardId} />
             <div className="tp-wx-glass tp-wx-card-body">
               <div className="tp-wx-card-head">
-                <WeatherIcon condition={weather.condition} size={22} />
+                <ConditionGlyph condition={weather.condition} size={28} />
                 <div>
                   <p className="tp-wx-temp tp-wx-temp-lg">{weather.tempF}°</p>
                   <p className="tp-wx-cond">{weather.shortForecast}</p>
+                  <p className="tp-wx-range">
+                    H {range.high}° · L {range.low}°
+                  </p>
                 </div>
               </div>
               {alert && (
@@ -323,9 +417,9 @@ export default function WeatherWidget({
                       }
                     >
                       <span>{formatHour(hour.startTime)}</span>
-                      <HourIcon
+                      <ConditionGlyph
                         condition={hour.condition}
-                        isDaytime={hour.isDaytime}
+                        size={16}
                       />
                       <span className="tp-wx-temp">{hour.tempF}°</span>
                     </li>
