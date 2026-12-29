@@ -20,6 +20,15 @@ export interface Ping {
     still?: string[];
     gone?: string[];
   };
+  /** Server-only reporter key. Never sent to other drivers. */
+  reporterId?: string;
+  /** Trust tier captured when the ping was created. Server-only. */
+  trustTier?: "low" | "neutral" | "high";
+  /**
+   * Whether Pro proximity alerts may fire. Low-trust pings stay false until
+   * a Still There confirmation. Safe to expose; does not identify the reporter.
+   */
+  alertReady?: boolean;
 }
 
 export interface CreatePingBody {

@@ -4,6 +4,10 @@ import { distanceKm, isValidLatLng } from "@/lib/geo";
 import { rateLimit } from "@/lib/rateLimit";
 import { getSessionFromCookies } from "@/lib/session";
 import {
+  attachReporterCookie,
+  resolveReporterIdentity,
+} from "@/lib/reporter";
+import {
   DEFAULT_RADIUS_KM,
   MAX_NOTE_LENGTH,
   parsePingType,
@@ -80,11 +84,18 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  const rl = rateLimit(`post:${clientKey(req)}`, 5, 15 * 60_000);
+  const identity = resolveReporterIdentity();
+  const ipLimit = rateLimit(`post:${clientKey(req)}`, 5, 15 * 60_000);
+  const userLimit = rateLimit(`post-user:${identity.reporterId}`, 4, 15 * 60_000);
+  const hourLimit = rateLimit(`post-user-hour:${identity.reporterId}`, 8, 60 * 60_000);
+  const rl = !ipLimit.ok ? ipLimit : !userLimit.ok ? userLimit : hourLimit;
   if (!rl.ok) {
-    return NextResponse.json(
-      { error: "rate_limited", retryAfterSec: rl.retryAfterSec },
-      { status: 429, headers: { "Retry-After": String(rl.retryAfterSec) } }
+    return attachReporterCookie(
+      NextResponse.json(
+        { error: "rate_limited", retryAfterSec: rl.retryAfterSec },
+        { status: 429, headers: { "Retry-After": String(rl.retryAfterSec) } }
+      ),
+      identity
     );
   }
 
@@ -113,24 +124,37 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const ping = createPing({ lat, lng, type, note: note || undefined, anonymous });
+  const ping = createPing({
+    lat,
+    lng,
+    type,
+    note: note || undefined,
+    anonymous,
+    reporterId: identity.reporterId,
+  });
   const { subscribed } = getSessionFromCookies();
 
   // Lite reporters get a confirmation without echoing coordinates back.
   if (!subscribed) {
-    return NextResponse.json(
-      {
-        ok: true,
-        ping: {
-          id: ping.id,
-          type: ping.type,
-          createdAt: ping.createdAt,
-          anonymous: ping.anonymous,
+    return attachReporterCookie(
+      NextResponse.json(
+        {
+          ok: true,
+          ping: {
+            id: ping.id,
+            type: ping.type,
+            createdAt: ping.createdAt,
+            anonymous: ping.anonymous,
+          },
         },
-      },
-      { status: 201 }
+        { status: 201 }
+      ),
+      identity
     );
   }
 
-  return NextResponse.json({ ping }, { status: 201 });
+  return attachReporterCookie(
+    NextResponse.json({ ping }, { status: 201 }),
+    identity
+  );
 }

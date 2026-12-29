@@ -38,6 +38,8 @@ import {
   POI_SYMBOL_LAYERS,
   queryPoiAtPoint,
 } from "@/lib/poiIcons";
+import type { HeatCell } from "@/lib/heatmapShared";
+import { syncHeatmapLayer } from "@/lib/heatmapMap";
 
 const CAMERA_BOUNDS_PAD = 0.1;
 const CAMERA_REFRESH_DEBOUNCE_MS = 175;
@@ -102,6 +104,9 @@ interface MapViewProps {
   drivingCamera?: boolean;
   emphasisPingIds?: string[];
   onSelectNavRoute?: (id: string) => void;
+  heatmapEnabled?: boolean;
+  heatmapCells?: HeatCell[];
+  heatmapDetail?: "low" | "full";
 }
 
 function cameraViewportFromMap(map: MapLibreMap): CameraViewport {
@@ -455,6 +460,9 @@ export default function MapView({
   drivingCamera = false,
   emphasisPingIds = [],
   onSelectNavRoute,
+  heatmapEnabled = false,
+  heatmapCells = [],
+  heatmapDetail = "low",
 }: MapViewProps) {
   const [pinLifted, setPinLifted] = useState(false);
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -477,6 +485,9 @@ export default function MapView({
   const navRoutesRef = useRef(navRoutes);
   const navActiveIdRef = useRef(navActiveId);
   const drivingCameraRef = useRef(drivingCamera);
+  const heatmapEnabledRef = useRef(heatmapEnabled);
+  const heatmapCellsRef = useRef(heatmapCells);
+  const heatmapDetailRef = useRef(heatmapDetail);
   const wasDriving = useRef(false);
   const swallowClickRef = useRef(false);
   const styleReady = useRef(false);
@@ -649,6 +660,9 @@ export default function MapView({
   navRoutesRef.current = navRoutes;
   navActiveIdRef.current = navActiveId;
   drivingCameraRef.current = drivingCamera;
+  heatmapEnabledRef.current = heatmapEnabled;
+  heatmapCellsRef.current = heatmapCells;
+  heatmapDetailRef.current = heatmapDetail;
 
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
@@ -688,6 +702,11 @@ export default function MapView({
     map.on("load", () => {
       styleReady.current = true;
       refreshPoiPresentation(map, () => pinDropRef.current);
+      syncHeatmapLayer(map, {
+        enabled: heatmapEnabledRef.current,
+        cells: heatmapCellsRef.current,
+        detail: heatmapDetailRef.current,
+      });
       emitViewport();
       collapseMapAttribution(map);
     });
@@ -918,6 +937,11 @@ export default function MapView({
           styleReady.current = true;
           refreshPoiPresentation(map, () => pinDropRef.current);
           syncCameraLayer(map);
+          syncHeatmapLayer(map, {
+            enabled: heatmapEnabledRef.current,
+            cells: heatmapCellsRef.current,
+            detail: heatmapDetailRef.current,
+          });
           ensureNavLayers(
             map,
             routesToGeoJson(navRoutesRef.current, navActiveIdRef.current),
@@ -931,6 +955,11 @@ export default function MapView({
           map.once("style.load", () => {
             if (!cancelled) {
               refreshPoiPresentation(map, () => pinDropRef.current);
+              syncHeatmapLayer(map, {
+                enabled: heatmapEnabledRef.current,
+                cells: heatmapCellsRef.current,
+                detail: heatmapDetailRef.current,
+              });
               collapseMapAttribution(map);
             }
           });
@@ -1024,6 +1053,23 @@ export default function MapView({
     else map.once("style.load", apply);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cameras, showCameras]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    const apply = () => {
+      syncHeatmapLayer(map, {
+        enabled: heatmapEnabled,
+        cells: heatmapCells,
+        detail: heatmapDetail,
+      });
+    };
+    if (map.isStyleLoaded()) apply();
+    else map.once("style.load", apply);
+    return () => {
+      map.off("style.load", apply);
+    };
+  }, [heatmapEnabled, heatmapCells, heatmapDetail]);
 
   useEffect(() => {
     const map = mapRef.current;

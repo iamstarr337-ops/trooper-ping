@@ -35,7 +35,8 @@ Mobile-first map (MapLibre). Routing uses Mapbox live traffic when `MAPBOX_ACCES
 | `POST` | `/api/checkout` | Create Stripe Checkout Session (`mode: subscription`) |
 | `POST` | `/api/checkout/complete` | Exchange `session_id` → set session cookie |
 | `POST` | `/api/stripe/webhook` | `checkout.session.completed`, `customer.subscription.updated/deleted` |
-| `GET` | `/api/me` | `{ subscribed: boolean, … }` |
+| `GET` | `/api/heatmap?filter=&tz=` | Aggregated hotspot cells. Lite: coarse/blurred. Pro: full detail. Filters: `now`, `weekday_nights`, `weekends`, `all`. |
+| `GET` | `/api/me` | `{ subscribed: boolean, trustedReporter?: boolean, … }` |
 | `GET` | `/api/navigation/route?fromLat=&fromLng=&toLat=&toLng=` | Free driving routes. Mapbox `driving-traffic` when the server token is set and under the monthly cap; otherwise public OSRM. `{ routes, provider, trafficAware }` |
 | `GET` | `/api/navigation/status` | `{ provider, trafficAware, mapboxConfigured, month, used, cap, remaining }` — no secrets. |
 | `GET` | `/api/places/search?q=&lat=&lng=` | Place search: Mapbox Geocoding v6, then ArcGIS → Nominatim → Photon. `{ results: [...] }` |
@@ -127,6 +128,8 @@ Open [http://localhost:3000](http://localhost:3000).
 ## Data
 
 - Pings: `data/pings.json` (delete to re-seed Austin demo)
+- Ping history (anonymized heatmap): `data/ping-history.json`
+- Reporter trust: `data/trust.json`
 - Subscribers: `data/subscribers.json` (keyed by Stripe customer id / email)
 
 Do **not** commit real Stripe secrets or `.env.local`.

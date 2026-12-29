@@ -8,10 +8,22 @@ import {
   Ping,
   PingType,
   PingVote,
-  isHardExpired,
   isPingType,
   pingFreshnessAt,
 } from "./types";
+import { archivePings } from "./pingHistory";
+import {
+  TRUST_DELTA_FLAG,
+  TRUST_DELTA_GONE,
+  TRUST_DELTA_NO_CONFIRM,
+  TRUST_DELTA_STILL,
+  isPingHardExpired,
+  isTrustTier,
+  pingAlertReady,
+  type TrustTier,
+} from "./trustPolicy";
+import { applyTrustDelta, getReporterTier, recordReporterPing } from "./trustStore";
+import { voterOwnsPing } from "./reporter";
 
 const DATA_DIR = path.join(process.cwd(), "data");
 const DATA_FILE = path.join(DATA_DIR, "pings.json");
@@ -78,6 +90,11 @@ function normalizePing(raw: Partial<Ping> & { id?: string }): Ping | null {
         ? raw.voteIds!.gone.filter((id) => typeof id === "string")
         : [],
     },
+    reporterId:
+      typeof raw.reporterId === "string" && raw.reporterId
+        ? raw.reporterId
+        : undefined,
+    trustTier: isTrustTier(raw.trustTier) ? raw.trustTier : "neutral",
   };
 }
 
@@ -99,6 +116,9 @@ export function toPublicPing(ping: Ping): Ping {
   }
   const publicPing = { ...normalized };
   delete publicPing.voteIds;
+  delete publicPing.reporterId;
+  delete publicPing.trustTier;
+  publicPing.alertReady = pingAlertReady(normalized);
   return publicPing;
 }
 
@@ -144,10 +164,23 @@ function writeAll(pings: Ping[]): void {
 
 function prune(pings: Ping[]): Ping[] {
   const now = Date.now();
-  return pings.filter(
-    (p) =>
-      !isHardExpired(pingFreshnessAt(p), now) && p.goneVotes < MAX_GONE_VOTES
-  );
+  const kept: Ping[] = [];
+  const expired: Ping[] = [];
+  for (const ping of pings) {
+    const gone = ping.goneVotes >= MAX_GONE_VOTES;
+    const stale = isPingHardExpired(ping, now);
+    if (gone || stale) expired.push(ping);
+    else kept.push(ping);
+  }
+  if (expired.length > 0) {
+    archivePings(expired);
+    for (const ping of expired) {
+      if (ping.reporterId && (ping.confirmations || 0) === 0) {
+        applyTrustDelta(ping.reporterId, TRUST_DELTA_NO_CONFIRM, "unconfirmed");
+      }
+    }
+  }
+  return kept;
 }
 
 function loadActivePings(): Ping[] {
@@ -176,8 +209,14 @@ export function createPing(input: {
   type: PingType;
   note?: string;
   anonymous?: boolean;
+  reporterId?: string;
 }): Ping {
   const pings = prune(ensureStore());
+  const reporterId = input.reporterId;
+  const trustTier: TrustTier = reporterId
+    ? getReporterTier(reporterId)
+    : "neutral";
+  if (reporterId) recordReporterPing(reporterId);
   const ping: Ping = {
     id: uuidv4(),
     lat: input.lat,
@@ -190,6 +229,8 @@ export function createPing(input: {
     goneVotes: 0,
     anonymous: input.anonymous !== false,
     voteIds: { still: [], gone: [] },
+    reporterId,
+    trustTier,
   };
   pings.push(ping);
   writeAll(pings);
@@ -203,6 +244,9 @@ export function flagPing(
   const idx = pings.findIndex((p) => p.id === id);
   if (idx === -1) return { ok: false, error: "not_found" };
   pings[idx] = { ...pings[idx], flags: pings[idx].flags + 1 };
+  if (pings[idx].reporterId) {
+    applyTrustDelta(pings[idx].reporterId, TRUST_DELTA_FLAG, "flags");
+  }
   writeAll(pings);
   return { ok: true, flags: pings[idx].flags };
 }
@@ -229,15 +273,22 @@ export function voteOnPing(
   const goneIds = [...(ping.voteIds?.gone || [])];
   const already =
     vote === "still" ? stillIds.includes(voterId) : goneIds.includes(voterId);
+  const ownPing = voterOwnsPing(ping.reporterId, voterId);
 
   if (!already) {
     if (vote === "still") {
       stillIds.push(voterId);
       ping.confirmations += 1;
       ping.freshAt = new Date().toISOString();
+      if (!ownPing) {
+        applyTrustDelta(ping.reporterId, TRUST_DELTA_STILL, "confirms");
+      }
     } else {
       goneIds.push(voterId);
       ping.goneVotes += 1;
+      if (!ownPing) {
+        applyTrustDelta(ping.reporterId, TRUST_DELTA_GONE, "gone");
+      }
     }
   }
 
@@ -248,6 +299,7 @@ export function voteOnPing(
 
   const cleared = ping.goneVotes >= MAX_GONE_VOTES;
   if (cleared) {
+    archivePings([ping]);
     pings.splice(idx, 1);
   } else {
     pings[idx] = ping;

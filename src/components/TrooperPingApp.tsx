@@ -59,6 +59,8 @@ import { placeNeedsNameLookup } from "@/lib/poiIcons";
 import { distanceKm } from "@/lib/geo";
 import { useCompass } from "@/hooks/useCompass";
 import { Layers, LocateFixed } from "lucide-react";
+import { useHeatmap } from "@/hooks/useHeatmap";
+import type { HeatmapFilter } from "@/lib/heatmapShared";
 
 const MapView = dynamic(() => import("./MapView"), {
   ssr: false,
@@ -85,7 +87,10 @@ export default function TrooperPingApp() {
   const [nearbyCount, setNearbyCount] = useState(0);
   const [activeCount, setActiveCount] = useState(0);
   const [subscribed, setSubscribed] = useState(false);
+  const [trustedReporter, setTrustedReporter] = useState(false);
   const [meLoaded, setMeLoaded] = useState(false);
+  const [heatmapEnabled, setHeatmapEnabled] = useState(false);
+  const [heatmapFilter, setHeatmapFilter] = useState<HeatmapFilter>("all");
   const [pinDrop, setPinDrop] = useState(false);
   const [pin, setPin] = useState<{ lat: number; lng: number } | null>(null);
   const [pinAnchor, setPinAnchor] = useState<PinAnchor | null>(null);
@@ -284,10 +289,12 @@ export default function TrooperPingApp() {
       if (!res.ok) throw new Error("me failed");
       const data = await res.json();
       setSubscribed(Boolean(data.subscribed));
+      setTrustedReporter(Boolean(data.trustedReporter));
       setMeLoaded(true);
       return Boolean(data.subscribed);
     } catch {
       setSubscribed(false);
+      setTrustedReporter(false);
       setMeLoaded(true);
       return false;
     }
@@ -393,12 +400,17 @@ export default function TrooperPingApp() {
     speedMph != null && speedMph >= 5 && geoHeading != null
       ? geoHeading
       : heading;
+  const alertPings = useMemo(
+    () => (subscribed ? pings.filter((ping) => ping.alertReady !== false) : []),
+    [subscribed, pings]
+  );
   const proximity = useProximityAlerts({
     enabled: subscribed && gps.tracking && userPos != null,
     origin: userPos,
     headingDeg: travelHeading,
-    pings: subscribed ? pings : [],
+    pings: alertPings,
   });
+  const heatmap = useHeatmap(heatmapEnabled, heatmapFilter);
 
   const nav = useNavigationSession({
     userPos,
@@ -651,6 +663,8 @@ export default function TrooperPingApp() {
       }, 3400);
     }
     await fetchPings(data.lat, data.lng, subscribed);
+    await refreshMe();
+    if (heatmapEnabled) void heatmap.refresh();
   }
 
   async function handleFlag(id: string) {
@@ -717,6 +731,10 @@ export default function TrooperPingApp() {
                 goneVotes: Number(data.goneVotes) || ping.goneVotes,
                 freshAt:
                   typeof data.freshAt === "string" ? data.freshAt : ping.freshAt,
+                alertReady:
+                  vote === "still"
+                    ? true
+                    : ping.alertReady,
               }
             : ping
         )
@@ -1157,6 +1175,9 @@ export default function TrooperPingApp() {
           navOverview={nav.overview}
           drivingCamera={nav.phase === "navigating" && !nav.overview}
           emphasisPingIds={corridorIds}
+          heatmapEnabled={heatmapEnabled}
+          heatmapCells={heatmap.cells}
+          heatmapDetail={heatmap.detail}
           onSelectNavRoute={nav.phase === "preview" ? nav.selectRoute : undefined}
           onUserPan={() => {
             userPannedRef.current = true;
@@ -1270,6 +1291,14 @@ export default function TrooperPingApp() {
               />
             </div>
           )}
+        </div>
+      )}
+
+      {heatmapEnabled && heatmap.sparse && !pinDrop && !layersOpen && (
+        <div className="pointer-events-none absolute left-1/2 top-[calc(var(--tp-safe-top)+3.4rem)] z-20 -translate-x-1/2 px-3">
+          <p className="rounded-full bg-zinc-950/80 px-3 py-1.5 text-[11px] font-bold text-amber-100 shadow-lg">
+            Not enough reports yet
+          </p>
         </div>
       )}
 
@@ -1426,6 +1455,13 @@ export default function TrooperPingApp() {
           setPaywallOpen(true);
         }}
         onManageBilling={() => void openBillingPortal()}
+        heatmapEnabled={heatmapEnabled}
+        heatmapLoading={heatmap.loading}
+        heatmapFilter={heatmapFilter}
+        heatmapSparse={heatmap.sparse}
+        onToggleHeatmap={() => setHeatmapEnabled((on) => !on)}
+        onHeatmapFilter={setHeatmapFilter}
+        trustedReporter={trustedReporter}
       />
 
       {!pinDrop && !navOpen && (selectedPing || selectedCamera) && (
@@ -1523,6 +1559,7 @@ export default function TrooperPingApp() {
           onMyLocation={snapPinToMe}
           onCancel={cancelPinDrop}
           onSubmit={handleDropPin}
+          trustedReporter={trustedReporter}
         />
       )}
 
