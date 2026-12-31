@@ -1,6 +1,7 @@
 /**
  * App-side growth store: device users, invite codes, referrals, and
- * time-limited Pro grants. Stripe subscriptions stay in subscribers.json.
+ * leftover time-limited Pro grants. New Pro trials go through Stripe.
+ * Stripe subscriptions stay in subscribers.json.
  *
  * Render free disks are ephemeral, so this file can reset on restart —
  * same limitation as the other JSON stores.
@@ -18,7 +19,6 @@ export const EARLY_REPORTER_DAYS = 30;
 export const INVITE_REWARD_DAYS = 7;
 export const GRANT_BANK_CAP_DAYS = 90;
 
-const DAY_MS = 24 * 60 * 60 * 1000;
 const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const CODE_LENGTH = 8;
 
@@ -43,6 +43,12 @@ export interface GrowthUser {
   grants: GrantEvent[];
   earlyReporterGranted: boolean;
   referralRewarded: boolean;
+  phoneVerifiedAt?: string;
+  phoneHash?: string;
+  inviteRewardPending: boolean;
+  pendingInviteDays: number;
+  inviteRewardDaysGranted: number;
+  trialClaimedAt?: string;
 }
 
 interface GrowthFile {
@@ -62,12 +68,17 @@ export interface GrowthPublicState {
   earlyReporterRemaining: number;
   earlyReporterCap: number;
   firstPingAt: string | null;
+  phoneVerified: boolean;
+  inviteRewardPending: boolean;
+  pendingInviteDays: number;
+  referred: boolean;
 }
 
 export interface FirstPingResult {
   firstPing: boolean;
   earlyReporterGranted: boolean;
   inviteRewardGranted: boolean;
+  inviteRewardQueued: boolean;
   grantExpiresAt: string | null;
   earlyReporterRemaining: number;
 }
@@ -109,6 +120,18 @@ function normalizeUser(raw: Partial<GrowthUser> | undefined): GrowthUser | null 
       : [],
     earlyReporterGranted: raw.earlyReporterGranted === true,
     referralRewarded: raw.referralRewarded === true,
+    phoneVerifiedAt:
+      typeof raw.phoneVerifiedAt === "string" ? raw.phoneVerifiedAt : undefined,
+    phoneHash: typeof raw.phoneHash === "string" ? raw.phoneHash : undefined,
+    inviteRewardPending: raw.inviteRewardPending === true,
+    pendingInviteDays: Number.isFinite(raw.pendingInviteDays)
+      ? Math.max(0, Math.min(GRANT_BANK_CAP_DAYS, Number(raw.pendingInviteDays)))
+      : 0,
+    inviteRewardDaysGranted: Number.isFinite(raw.inviteRewardDaysGranted)
+      ? Math.max(0, Number(raw.inviteRewardDaysGranted))
+      : 0,
+    trialClaimedAt:
+      typeof raw.trialClaimedAt === "string" ? raw.trialClaimedAt : undefined,
   };
 }
 
@@ -200,12 +223,6 @@ export function normalizeInviteCode(value: unknown): string | null {
   return code;
 }
 
-function grantExpiryMs(user: GrowthUser | null | undefined): number {
-  if (!user?.grantExpiresAt) return 0;
-  const ms = Date.parse(user.grantExpiresAt);
-  return Number.isFinite(ms) ? ms : 0;
-}
-
 export function isGrantActive(
   expiresAt: string | null | undefined,
   now = Date.now()
@@ -223,17 +240,6 @@ function laterExpiry(a?: string, b?: string): string | undefined {
   return a;
 }
 
-function extendGrant(user: GrowthUser, days: number, now: number): number {
-  const current = grantExpiryMs(user);
-  const base = Math.max(current, now);
-  const remaining = Math.max(0, base - now);
-  const capMs = GRANT_BANK_CAP_DAYS * DAY_MS;
-  if (remaining >= capMs) return 0;
-  const next = Math.min(now + capMs, base + days * DAY_MS);
-  user.grantExpiresAt = new Date(next).toISOString();
-  return next - base;
-}
-
 function ensureUserInFile(data: GrowthFile, deviceId: string): GrowthUser {
   const existing = data.users[deviceId];
   if (existing) return existing;
@@ -245,6 +251,9 @@ function ensureUserInFile(data: GrowthFile, deviceId: string): GrowthUser {
     grants: [],
     earlyReporterGranted: false,
     referralRewarded: false,
+    inviteRewardPending: false,
+    pendingInviteDays: 0,
+    inviteRewardDaysGranted: 0,
   };
   data.users[deviceId] = user;
   data.inviteCodes[inviteCode] = deviceId;
@@ -342,6 +351,10 @@ export function publicGrowthState(deviceId: string): GrowthPublicState {
     ),
     earlyReporterCap: EARLY_REPORTER_CAP,
     firstPingAt: user.firstPingAt || null,
+    phoneVerified: Boolean(user.phoneVerifiedAt),
+    inviteRewardPending: user.inviteRewardPending,
+    pendingInviteDays: user.pendingInviteDays || 0,
+    referred: Boolean(user.referredByDeviceId),
   };
 }
 
@@ -405,6 +418,7 @@ export function recordFirstPing(
       firstPing: false,
       earlyReporterGranted: false,
       inviteRewardGranted: false,
+      inviteRewardQueued: user.inviteRewardPending,
       grantExpiresAt: isGrantActive(user.grantExpiresAt) ? user.grantExpiresAt! : null,
       earlyReporterRemaining: remainingBefore,
     };
@@ -428,33 +442,9 @@ export function recordFirstPing(
     }
   }
 
-  let earlyReporterGranted = false;
-  const customerAlreadyGranted = Boolean(
-    user.customerId && data.earlyReporterCustomerIds.includes(user.customerId)
-  );
-  const deviceAlreadyGranted = data.earlyReporterDeviceIds.includes(deviceId);
-  if (
-    !user.earlyReporterGranted &&
-    !deviceAlreadyGranted &&
-    !customerAlreadyGranted &&
-    data.earlyReporterCount < EARLY_REPORTER_CAP
-  ) {
-    user.earlyReporterGranted = true;
-    data.earlyReporterCount += 1;
-    data.earlyReporterDeviceIds.push(deviceId);
-    if (user.customerId) data.earlyReporterCustomerIds.push(user.customerId);
-    const added = extendGrant(user, EARLY_REPORTER_DAYS, now);
-    if (added > 0) {
-      user.grants.push({
-        kind: "early_reporter",
-        days: EARLY_REPORTER_DAYS,
-        grantedAt: user.firstPingAt,
-      });
-      earlyReporterGranted = true;
-    }
-  }
-
-  let inviteRewardGranted = false;
+  // Cookie-granted Pro is no longer issued on first ping. Existing grants
+  // stay until they expire. Early-reporter slots are claimed at trial checkout.
+  let inviteRewardQueued = false;
   const inviterId = user.referredByDeviceId;
   const inviter = inviterId ? data.users[inviterId] : undefined;
   const selfReferral =
@@ -464,27 +454,276 @@ export function recordFirstPing(
     Boolean(user.customerId && inviter.customerId && user.customerId === inviter.customerId);
 
   if (!user.referralRewarded && inviter && !selfReferral) {
-    const added = extendGrant(inviter, INVITE_REWARD_DAYS, now);
-    user.referralRewarded = true;
-    if (added > 0) {
-      inviter.grants.push({
-        kind: "invite_reward",
-        days: INVITE_REWARD_DAYS,
-        grantedAt: user.firstPingAt,
-        fromDeviceId: deviceId,
-      });
-      inviteRewardGranted = true;
-    }
+    user.inviteRewardPending = true;
+    inviteRewardQueued = true;
   } else if (selfReferral) {
     user.referralRewarded = true;
+    user.inviteRewardPending = false;
   }
 
   writeFile(data);
   return {
     firstPing: true,
-    earlyReporterGranted,
-    inviteRewardGranted,
+    earlyReporterGranted: false,
+    inviteRewardGranted: false,
+    inviteRewardQueued,
     grantExpiresAt: isGrantActive(user.grantExpiresAt) ? user.grantExpiresAt! : null,
     earlyReporterRemaining: Math.max(0, EARLY_REPORTER_CAP - data.earlyReporterCount),
   };
+}
+
+export function markPhoneVerified(
+  deviceId: string,
+  phoneHash: string
+): GrowthUser {
+  const data = readFile();
+  const user = ensureUserInFile(data, deviceId);
+  user.phoneVerifiedAt = user.phoneVerifiedAt || new Date().toISOString();
+  user.phoneHash = phoneHash;
+  writeFile(data);
+  return user;
+}
+
+export function inviteeReadyForReward(deviceId: string): {
+  ready: boolean;
+  inviterId: string | null;
+  user: GrowthUser | null;
+} {
+  const data = readFile();
+  const user = data.users[deviceId] || null;
+  if (!user) return { ready: false, inviterId: null, user: null };
+  const inviterId = user.referredByDeviceId || null;
+  const inviter = inviterId ? data.users[inviterId] : undefined;
+  const selfReferral =
+    !inviter ||
+    inviter.deviceId === user.deviceId ||
+    inviter.inviteCode === user.inviteCode ||
+    Boolean(user.customerId && inviter.customerId && user.customerId === inviter.customerId);
+  const ready = Boolean(
+    user.firstPingAt &&
+      user.phoneVerifiedAt &&
+      !user.referralRewarded &&
+      inviter &&
+      !selfReferral
+  );
+  return { ready, inviterId: ready ? inviterId : null, user };
+}
+
+export function markInviteRewardSettled(inviteeDeviceId: string): void {
+  const data = readFile();
+  const user = data.users[inviteeDeviceId];
+  if (!user) return;
+  user.referralRewarded = true;
+  user.inviteRewardPending = false;
+  writeFile(data);
+}
+
+export function addPendingInviteDays(deviceId: string, days: number): number {
+  const data = readFile();
+  const user = ensureUserInFile(data, deviceId);
+  const used =
+    (user.inviteRewardDaysGranted || 0) + (user.pendingInviteDays || 0);
+  const remainingCap = Math.max(0, GRANT_BANK_CAP_DAYS - used);
+  const add = Math.max(0, Math.min(days, remainingCap));
+  user.pendingInviteDays = (user.pendingInviteDays || 0) + add;
+  writeFile(data);
+  return add;
+}
+
+export function consumePendingInviteDays(deviceId: string): number {
+  const data = readFile();
+  const user = data.users[deviceId];
+  if (!user) return 0;
+  const days = user.pendingInviteDays || 0;
+  user.pendingInviteDays = 0;
+  user.inviteRewardDaysGranted = (user.inviteRewardDaysGranted || 0) + days;
+  writeFile(data);
+  return days;
+}
+
+export function consumePendingInviteDaysFor(opts: {
+  deviceId?: string | null;
+  customerId?: string | null;
+}): number {
+  const data = readFile();
+  const ids = new Set<string>();
+  if (opts.deviceId && data.users[opts.deviceId]) ids.add(opts.deviceId);
+  if (opts.customerId) {
+    const linked = data.customerDevices[opts.customerId];
+    if (linked && data.users[linked]) ids.add(linked);
+    for (const user of Object.values(data.users)) {
+      if (user.customerId === opts.customerId) ids.add(user.deviceId);
+    }
+  }
+  let consumed = 0;
+  ids.forEach((id) => {
+    const user = data.users[id];
+    if (!user) return;
+    const days = user.pendingInviteDays || 0;
+    if (days <= 0) return;
+    user.pendingInviteDays = 0;
+    user.inviteRewardDaysGranted = (user.inviteRewardDaysGranted || 0) + days;
+    consumed = Math.max(consumed, days);
+  });
+  if (consumed > 0) writeFile(data);
+  return consumed;
+}
+
+export function pendingInviteDaysFor(opts: {
+  deviceId?: string | null;
+  customerId?: string | null;
+}): number {
+  const data = readFile();
+  let days = 0;
+  if (opts.deviceId && data.users[opts.deviceId]) {
+    days = Math.max(days, data.users[opts.deviceId].pendingInviteDays || 0);
+  }
+  if (opts.customerId) {
+    const linked = data.customerDevices[opts.customerId];
+    if (linked && data.users[linked]) {
+      days = Math.max(days, data.users[linked].pendingInviteDays || 0);
+    }
+    for (const user of Object.values(data.users)) {
+      if (user.customerId === opts.customerId) {
+        days = Math.max(days, user.pendingInviteDays || 0);
+      }
+    }
+  }
+  return days;
+}
+
+export function recordInviteRewardGrant(
+  inviterDeviceId: string,
+  fromDeviceId: string,
+  days: number
+): void {
+  const data = readFile();
+  const inviter = data.users[inviterDeviceId];
+  if (!inviter) return;
+  inviter.inviteRewardDaysGranted = (inviter.inviteRewardDaysGranted || 0) + days;
+  inviter.grants.push({
+    kind: "invite_reward",
+    days,
+    grantedAt: new Date().toISOString(),
+    fromDeviceId,
+  });
+  writeFile(data);
+}
+
+export function inviteRewardDaysRemaining(deviceId: string): number {
+  const user = getGrowthUser(deviceId);
+  if (!user) return GRANT_BANK_CAP_DAYS;
+  const used =
+    (user.inviteRewardDaysGranted || 0) + (user.pendingInviteDays || 0);
+  return Math.max(0, GRANT_BANK_CAP_DAYS - used);
+}
+
+/**
+ * Claim one of the first-100 early-reporter trial slots.
+ * Existing cookie-era claims stay counted so the remaining number stays accurate.
+ */
+export function claimEarlyReporterSlot(opts: {
+  deviceId?: string | null;
+  customerId?: string | null;
+}): { claimed: boolean; remaining: number } {
+  const data = readFile();
+  const deviceId = opts.deviceId || null;
+  const customerId = opts.customerId || null;
+  if (deviceId) ensureUserInFile(data, deviceId);
+
+  const alreadyDevice = Boolean(
+    deviceId && data.earlyReporterDeviceIds.includes(deviceId)
+  );
+  const alreadyCustomer = Boolean(
+    customerId && data.earlyReporterCustomerIds.includes(customerId)
+  );
+  const user = deviceId ? data.users[deviceId] : undefined;
+  if (alreadyDevice || alreadyCustomer || user?.earlyReporterGranted) {
+    if (user && !user.earlyReporterGranted) user.earlyReporterGranted = true;
+    writeFile(data);
+    return {
+      claimed: true,
+      remaining: Math.max(0, EARLY_REPORTER_CAP - data.earlyReporterCount),
+    };
+  }
+  if (data.earlyReporterCount >= EARLY_REPORTER_CAP) {
+    writeFile(data);
+    return { claimed: false, remaining: 0 };
+  }
+
+  data.earlyReporterCount += 1;
+  if (deviceId) {
+    data.earlyReporterDeviceIds.push(deviceId);
+    if (user) {
+      user.earlyReporterGranted = true;
+      user.trialClaimedAt = new Date().toISOString();
+    }
+  }
+  if (customerId && !data.earlyReporterCustomerIds.includes(customerId)) {
+    data.earlyReporterCustomerIds.push(customerId);
+  }
+  writeFile(data);
+  return {
+    claimed: true,
+    remaining: Math.max(0, EARLY_REPORTER_CAP - data.earlyReporterCount),
+  };
+}
+
+export function releaseEarlyReporterSlot(opts: {
+  deviceId?: string | null;
+  customerId?: string | null;
+}): void {
+  const data = readFile();
+  const deviceId = opts.deviceId || null;
+  const customerId = opts.customerId || null;
+  let released = false;
+  if (deviceId && data.earlyReporterDeviceIds.includes(deviceId)) {
+    data.earlyReporterDeviceIds = data.earlyReporterDeviceIds.filter(
+      (id) => id !== deviceId
+    );
+    const user = data.users[deviceId];
+    if (user) user.earlyReporterGranted = false;
+    released = true;
+  }
+  if (customerId && data.earlyReporterCustomerIds.includes(customerId)) {
+    data.earlyReporterCustomerIds = data.earlyReporterCustomerIds.filter(
+      (id) => id !== customerId
+    );
+    released = true;
+  }
+  if (released) {
+    data.earlyReporterCount = Math.max(0, data.earlyReporterCount - 1);
+  }
+  writeFile(data);
+}
+
+export function markTrialClaimed(deviceId: string): void {
+  const data = readFile();
+  const user = ensureUserInFile(data, deviceId);
+  user.trialClaimedAt = user.trialClaimedAt || new Date().toISOString();
+  writeFile(data);
+}
+
+export function eligibleForEarlyReporterTrial(opts: {
+  deviceId?: string | null;
+  customerId?: string | null;
+}): boolean {
+  const data = readFile();
+  if (opts.deviceId) {
+    const user = data.users[opts.deviceId];
+    if (!user?.firstPingAt) return false;
+    if (
+      user.earlyReporterGranted ||
+      data.earlyReporterDeviceIds.includes(opts.deviceId)
+    ) {
+      return false;
+    }
+  }
+  if (
+    opts.customerId &&
+    data.earlyReporterCustomerIds.includes(opts.customerId)
+  ) {
+    return false;
+  }
+  return data.earlyReporterCount < EARLY_REPORTER_CAP;
 }

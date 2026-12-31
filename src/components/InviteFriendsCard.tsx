@@ -30,8 +30,8 @@ export default function InviteFriendsCard({
           <div className="min-w-0 flex-1">
             <p className="text-sm font-extrabold">Invite friends</p>
             <p className="mt-0.5 text-[12px] leading-snug text-zinc-400">
-              Share your link. When a friend drops their first ping, you get 7
-              days of Pro.
+              Share your link. After a friend drops a first ping and verifies
+              their phone, you get 7 days of Pro.
             </p>
             {inviteUrl && (
               <p className="mt-1 truncate text-[11px] text-zinc-500">{inviteUrl}</p>

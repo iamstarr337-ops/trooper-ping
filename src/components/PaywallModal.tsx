@@ -10,6 +10,8 @@ interface PaywallModalProps {
   busy?: boolean;
   error?: string | null;
   socialProofLine?: string | null;
+  trialDays?: number;
+  trialAlreadyUsed?: boolean;
 }
 
 export default function PaywallModal({
@@ -19,7 +21,16 @@ export default function PaywallModal({
   busy,
   error,
   socialProofLine,
+  trialDays = 7,
+  trialAlreadyUsed = false,
 }: PaywallModalProps) {
+  const showTrial = !trialAlreadyUsed && trialDays > 0;
+  const billingCopy = showTrial
+    ? `Start a ${trialDays}-day trial. A card is required. After the trial, Pro bills $5.99/mo unless you cancel. Cancel anytime.`
+    : "Subscribe for $5.99/mo. Cancel anytime.";
+  const cta = showTrial
+    ? `Start ${trialDays}-day trial`
+    : "Subscribe — $5.99/mo";
   if (!open) return null;
 
   return (
@@ -103,12 +114,19 @@ export default function PaywallModal({
           </div>
         </div>
 
-        <div className="rounded-xl bg-zinc-800/80 border border-zinc-700 px-4 py-3 mb-4 flex items-baseline justify-between">
-          <span className="text-zinc-400 text-sm">Monthly · cancel anytime</span>
-          <span className="text-2xl font-extrabold text-white">
-            $5.99
-            <span className="text-sm font-semibold text-zinc-400">/mo</span>
-          </span>
+        <div className="rounded-xl bg-zinc-800/80 border border-zinc-700 px-4 py-3 mb-4">
+          <div className="flex items-baseline justify-between">
+            <span className="text-zinc-400 text-sm">
+              {showTrial ? `${trialDays}-day trial · card required` : "Monthly · cancel anytime"}
+            </span>
+            <span className="text-2xl font-extrabold text-white">
+              $5.99
+              <span className="text-sm font-semibold text-zinc-400">/mo</span>
+            </span>
+          </div>
+          <p className="mt-2 text-[12px] leading-relaxed text-zinc-300">
+            {billingCopy}
+          </p>
         </div>
 
         {error && (
@@ -123,11 +141,11 @@ export default function PaywallModal({
           onClick={onSubscribe}
           className="w-full rounded-xl bg-gradient-to-b from-brand-magenta to-brand-magenta-hover text-zinc-950 font-extrabold text-base py-3.5 shadow-[0_8px_28px_rgb(var(--brand-magenta-rgb)/0.4)] disabled:opacity-50 active:scale-[0.98] transition"
         >
-          {busy ? "Redirecting…" : "Unlock Pro — $5.99/mo"}
+          {busy ? "Redirecting…" : cta}
         </button>
 
         <p className="text-[10px] text-zinc-500 mt-3 text-center leading-relaxed">
-          Secure checkout via Stripe.
+          {billingCopy} Secure checkout via Stripe.
         </p>
       </div>
     </div>

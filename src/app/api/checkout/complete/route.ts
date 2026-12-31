@@ -5,13 +5,8 @@ import {
   stripeMissingKeysError,
 } from "@/lib/stripe";
 import { setSessionCookie } from "@/lib/session";
-import {
-  isActiveStatus,
-  SubStatus,
-  upsertSubscriber,
-} from "@/lib/subscribers";
 import { readDeviceIdFromCookies } from "@/lib/device";
-import { linkCustomerToDevice } from "@/lib/growth";
+import { fulfillCheckoutSession } from "@/lib/trialFulfillment";
 
 export async function POST(req: NextRequest) {
   if (!stripeConfigured()) {
@@ -33,74 +28,32 @@ export async function POST(req: NextRequest) {
   try {
     const stripe = getStripe();
     const cs = await stripe.checkout.sessions.retrieve(sessionId, {
-      expand: ["subscription"],
+      expand: ["subscription", "subscription.default_payment_method"],
     });
 
     if (cs.mode !== "subscription") {
       return NextResponse.json({ error: "invalid_session" }, { status: 400 });
     }
 
-    const customerId =
-      typeof cs.customer === "string"
-        ? cs.customer
-        : cs.customer && "id" in cs.customer
-          ? cs.customer.id
-          : null;
-
-    if (!customerId) {
-      return NextResponse.json({ error: "no_customer" }, { status: 400 });
-    }
-
-    let status: SubStatus = "none";
-    let subscriptionId: string | undefined;
-    let priceIdVal: string | undefined;
-
-    const sub = cs.subscription;
-    if (sub && typeof sub !== "string") {
-      status = (sub.status as SubStatus) || "none";
-      subscriptionId = sub.id;
-      priceIdVal = sub.items?.data?.[0]?.price?.id;
-    } else if (typeof sub === "string") {
-      const fetched = await stripe.subscriptions.retrieve(sub);
-      status = fetched.status as SubStatus;
-      subscriptionId = fetched.id;
-      priceIdVal = fetched.items?.data?.[0]?.price?.id;
-    } else if (cs.payment_status === "paid") {
-      status = "active";
-    }
-
-    const email =
-      cs.customer_details?.email ||
-      cs.customer_email ||
-      undefined;
-
-    upsertSubscriber({
-      customerId,
-      email,
-      subscriptionId,
-      status,
-      priceId: priceIdVal,
-      updatedAt: new Date().toISOString(),
+    const result = await fulfillCheckoutSession({
+      session: cs,
+      deviceId: readDeviceIdFromCookies(),
     });
 
-    const deviceId = readDeviceIdFromCookies();
-    if (deviceId) {
-      linkCustomerToDevice(deviceId, customerId);
-    }
-
-    const subscribed = isActiveStatus(status);
     const res = NextResponse.json({
-      subscribed,
-      customerId,
-      email: email ?? null,
-      status,
+      subscribed: result.subscribed,
+      customerId: result.customerId,
+      email: result.email ?? null,
+      status: result.status,
+      trialAlreadyUsed: result.trialAlreadyUsed,
+      message: result.message,
     });
 
-    if (subscribed) {
+    if (result.subscribed) {
       setSessionCookie(res, {
-        customerId,
-        email,
-        status,
+        customerId: result.customerId,
+        email: result.email,
+        status: result.status,
       });
     }
 
@@ -108,9 +61,10 @@ export async function POST(req: NextRequest) {
   } catch (err) {
     const message = err instanceof Error ? err.message : "complete_failed";
     console.error("[checkout/complete]", message);
+    const status = message === "no_customer" ? 400 : 500;
     return NextResponse.json(
-      { error: "complete_failed", message },
-      { status: 500 }
+      { error: message === "no_customer" ? "no_customer" : "complete_failed", message },
+      { status }
     );
   }
 }

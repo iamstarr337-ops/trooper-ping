@@ -75,7 +75,11 @@ export default function PrivacyPage() {
             We may store a session cookie or similar identifier so we can
             recognize you across visits. If you subscribe, we may associate an
             email address or Stripe customer ID with your subscription status so
-            we can unlock paid features and manage billing.
+            we can unlock paid features and manage billing. To prevent repeat
+            trials we store a Stripe card fingerprint and the checkout email.
+            Invite rewards may require SMS phone verification; we store a salted
+            hash of the phone number, not the raw number. When SMS verification
+            is enabled, the one-time code is sent by our SMS provider.
           </p>
 
           <h3 className="text-zinc-100 font-semibold pt-2">Payments</h3>

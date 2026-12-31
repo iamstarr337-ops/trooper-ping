@@ -46,6 +46,8 @@ data/growth.json
 data/ping-history.json
 data/trust.json
 data/presence.json
+data/trials.json
+data/phones.json
 
 *.swp
 
