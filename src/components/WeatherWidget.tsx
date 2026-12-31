@@ -224,6 +224,7 @@ export default function WeatherWidget({
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const chipRef = useRef<HTMLButtonElement>(null);
+  const cardRef = useRef<HTMLDivElement>(null);
   const labelId = useId();
   const conditionLabel = shortConditionLabel(weather.condition);
   const alert = weather.alerts[0] ?? null;
@@ -273,9 +274,10 @@ export default function WeatherWidget({
           ? chrome - originTop + WX_GAP_PX
           : WX_GAP_PX;
       shell.style.setProperty("--tp-wx-top", `${Math.round(top)}px`);
-      const chip = chipRef.current;
-      if (chip) {
-        const below = chip.getBoundingClientRect().bottom - originTop + WX_GAP_PX;
+      const visible = open ? cardRef.current : chipRef.current;
+      if (visible) {
+        const below =
+          visible.getBoundingClientRect().bottom - originTop + WX_GAP_PX;
         shell.style.setProperty("--tp-below-wx", `${Math.round(below)}px`);
       }
     };
@@ -288,6 +290,7 @@ export default function WeatherWidget({
       document.querySelector(".tp-safe-top-stack"),
       document.querySelector(".tp-nav-top"),
       chipRef.current,
+      cardRef.current,
     ];
     for (const node of watch) {
       if (node) observer.observe(node);
@@ -326,48 +329,51 @@ export default function WeatherWidget({
         />
       )}
       <div className="pointer-events-auto relative z-[23]">
-        <button
-          ref={chipRef}
-          type="button"
-          aria-expanded={open}
-          aria-controls={labelId}
-          aria-label={`Local weather ${weather.tempF} degrees, ${
-            alert ? alert.event : conditionLabel
-          }`}
-          onClick={() => setOpen((value) => !value)}
-          className={`tp-wx-chip ${surface} ${compact ? "is-compact" : ""} ${
-            weather.alertLevel === "warning" ? "is-warning" : ""
-          }`}
-        >
-          <Grain grainId={grainChipId} />
-          <span className="tp-wx-glass">
-            <ConditionGlyph
-              condition={weather.condition}
-              alert={weather.alertLevel !== "none"}
-              size={compact ? 14 : 17}
-            />
-            <span className="tp-wx-copy">
-              <span className="tp-wx-temp">{weather.tempF}°</span>
-              {!compact && (
-                <>
-                  <span className="tp-wx-cond">
-                    {weather.alertLevel === "warning"
-                      ? "Warning"
-                      : weather.alertLevel === "watch"
-                        ? "Watch"
-                        : conditionLabel}
-                  </span>
-                  <span className="tp-wx-range">
-                    H {range.high}° · L {range.low}°
-                  </span>
-                </>
-              )}
+        {!open && (
+          <button
+            ref={chipRef}
+            type="button"
+            aria-expanded={false}
+            aria-controls={labelId}
+            aria-label={`Local weather ${weather.tempF} degrees, ${
+              alert ? alert.event : conditionLabel
+            }`}
+            onClick={() => setOpen(true)}
+            className={`tp-wx-chip ${surface} ${compact ? "is-compact" : ""} ${
+              weather.alertLevel === "warning" ? "is-warning" : ""
+            }`}
+          >
+            <Grain grainId={grainChipId} />
+            <span className="tp-wx-glass">
+              <ConditionGlyph
+                condition={weather.condition}
+                alert={weather.alertLevel !== "none"}
+                size={compact ? 14 : 17}
+              />
+              <span className="tp-wx-copy">
+                <span className="tp-wx-temp">{weather.tempF}°</span>
+                {!compact && (
+                  <>
+                    <span className="tp-wx-cond">
+                      {weather.alertLevel === "warning"
+                        ? "Warning"
+                        : weather.alertLevel === "watch"
+                          ? "Watch"
+                          : conditionLabel}
+                    </span>
+                    <span className="tp-wx-range">
+                      H {range.high}° · L {range.low}°
+                    </span>
+                  </>
+                )}
+              </span>
             </span>
-          </span>
-        </button>
+          </button>
+        )}
 
         {open && (
           <div
+            ref={cardRef}
             id={labelId}
             role="dialog"
             aria-label="Local weather details"
