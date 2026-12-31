@@ -22,8 +22,8 @@ function ConditionGlyph({
   alert?: boolean;
   size: number;
 }) {
-  const stroke = "rgba(225,232,255,0.92)";
-  const fill = "rgba(225,232,255,0.22)";
+  const stroke = alert ? "#FF2BD6" : "#00D1C1";
+  const fill = alert ? "rgba(255,43,214,0.18)" : "rgba(0,209,193,0.16)";
   return (
     <svg
       width={size}
@@ -122,9 +122,10 @@ function formatHour(startTime: string): string {
 }
 
 function paletteClass(weather: LocalWeather): string {
-  if (weather.alertLevel === "warning") return "tp-wx-warning";
-  if (weather.alertLevel === "watch") return "tp-wx-watch";
-  return `tp-wx-teal tp-wx-accent-${weather.condition}`;
+  if (weather.alertLevel === "warning" || weather.alertLevel === "watch") {
+    return "tp-wx-alerted";
+  }
+  return "tp-wx-brand";
 }
 
 function highLow(weather: LocalWeather): { high: number; low: number } {
@@ -161,7 +162,7 @@ function clearWeatherLayoutVars() {
   shell.style.removeProperty("--tp-below-wx");
 }
 
-function Discs({ grainId }: { grainId: string }) {
+function Grain({ grainId }: { grainId: string }) {
   const grainRef = useRef<SVGSVGElement>(null);
 
   useLayoutEffect(() => {
@@ -186,8 +187,6 @@ function Discs({ grainId }: { grainId: string }) {
 
   return (
     <span className="tp-wx-scene" aria-hidden>
-      <span className="tp-wx-disc tp-wx-disc-teal" />
-      <span className="tp-wx-disc tp-wx-disc-peri" />
       <svg
         ref={grainRef}
         className="tp-wx-grain"
@@ -223,7 +222,6 @@ export default function WeatherWidget({
   navLive,
 }: WeatherWidgetProps) {
   const [open, setOpen] = useState(false);
-  const [paused, setPaused] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const chipRef = useRef<HTMLButtonElement>(null);
   const labelId = useId();
@@ -233,13 +231,6 @@ export default function WeatherWidget({
   const grainChipId = `tp-wx-grain-chip-${grainSafeId}`;
   const grainCardId = `tp-wx-grain-card-${grainSafeId}`;
   const range = highLow(weather);
-
-  useEffect(() => {
-    const sync = () => setPaused(document.hidden);
-    sync();
-    document.addEventListener("visibilitychange", sync);
-    return () => document.removeEventListener("visibilitychange", sync);
-  }, []);
 
   useEffect(() => {
     if (!open) return;
@@ -319,7 +310,7 @@ export default function WeatherWidget({
     };
   }, [navLive, compact, weather.alertLevel, open]);
 
-  const surface = `${paletteClass(weather)} ${paused ? "tp-wx-paused" : ""}`;
+  const surface = paletteClass(weather);
 
   return (
     <div
@@ -348,12 +339,12 @@ export default function WeatherWidget({
             weather.alertLevel === "warning" ? "is-warning" : ""
           }`}
         >
-          <Discs grainId={grainChipId} />
+          <Grain grainId={grainChipId} />
           <span className="tp-wx-glass">
             <ConditionGlyph
               condition={weather.condition}
               alert={weather.alertLevel !== "none"}
-              size={compact ? 18 : 22}
+              size={compact ? 14 : 17}
             />
             <span className="tp-wx-copy">
               <span className="tp-wx-temp">{weather.tempF}°</span>
@@ -382,10 +373,14 @@ export default function WeatherWidget({
             aria-label="Local weather details"
             className={`tp-wx-card ${surface}`}
           >
-            <Discs grainId={grainCardId} />
+            <Grain grainId={grainCardId} />
             <div className="tp-wx-glass tp-wx-card-body">
               <div className="tp-wx-card-head">
-                <ConditionGlyph condition={weather.condition} size={28} />
+                <ConditionGlyph
+                  condition={weather.condition}
+                  alert={weather.alertLevel !== "none"}
+                  size={22}
+                />
                 <div>
                   <p className="tp-wx-temp tp-wx-temp-lg">{weather.tempF}°</p>
                   <p className="tp-wx-cond">{weather.shortForecast}</p>
@@ -417,10 +412,7 @@ export default function WeatherWidget({
                       }
                     >
                       <span>{formatHour(hour.startTime)}</span>
-                      <ConditionGlyph
-                        condition={hour.condition}
-                        size={16}
-                      />
+                      <ConditionGlyph condition={hour.condition} size={12} />
                       <span className="tp-wx-temp">{hour.tempF}°</span>
                     </li>
                   ))}
