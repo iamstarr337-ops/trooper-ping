@@ -15,6 +15,8 @@ import {
   type PreparedRoute,
 } from "@/lib/navGeometry";
 import type { NavProvider, NavRoute } from "@/lib/navigation";
+import { withLaneVoice } from "@/lib/laneGuidance";
+import { isBrowserOffline, readActiveTrip } from "@/lib/offlineStore";
 
 export type NavPhase = "idle" | "preview" | "navigating" | "arrived";
 
@@ -51,6 +53,7 @@ export async function fetchNavRoutes(
   routes: NavRoute[];
   provider: NavProvider;
   trafficAware: boolean;
+  fromCache: boolean;
 }> {
   const params = new URLSearchParams({
     fromLat: String(from.lat),
@@ -58,7 +61,25 @@ export async function fetchNavRoutes(
     toLat: String(to.lat),
     toLng: String(to.lng),
   });
-  const res = await fetch(`/api/navigation/route?${params.toString()}`);
+  let res: Response;
+  try {
+    res = await fetch(`/api/navigation/route?${params.toString()}`);
+  } catch {
+    const saved = await readActiveTrip();
+    if (
+      saved &&
+      Math.abs(saved.destination.lat - to.lat) < 0.002 &&
+      Math.abs(saved.destination.lng - to.lng) < 0.002
+    ) {
+      return {
+        routes: [saved.route],
+        provider: saved.provider,
+        trafficAware: saved.trafficAware,
+        fromCache: true,
+      };
+    }
+    throw new Error("Driving directions are temporarily unavailable.");
+  }
   const data = (await res.json().catch(() => ({}))) as {
     routes?: NavRoute[];
     provider?: NavProvider;
@@ -67,6 +88,17 @@ export async function fetchNavRoutes(
     error?: string;
   };
   if (!res.ok) {
+    if (isBrowserOffline()) {
+      const saved = await readActiveTrip();
+      if (saved) {
+        return {
+          routes: [saved.route],
+          provider: saved.provider,
+          trafficAware: saved.trafficAware,
+          fromCache: true,
+        };
+      }
+    }
     throw new Error(
       data.message ||
         (data.error === "no_route"
@@ -82,6 +114,7 @@ export async function fetchNavRoutes(
     routes,
     provider: data.provider === "mapbox" ? "mapbox" : "osrm",
     trafficAware: Boolean(data.trafficAware),
+    fromCache: false,
   };
 }
 
@@ -116,6 +149,7 @@ export function useNavigationSession({
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [provider, setProvider] = useState<NavProvider>("osrm");
   const [trafficAware, setTrafficAware] = useState(false);
+  const [fromCache, setFromCache] = useState(false);
 
   const userPosRef = useRef(userPos);
   const mapCenterRef = useRef(mapCenter);
@@ -191,6 +225,7 @@ export function useNavigationSession({
         setRoutes(next.routes);
         setProvider(next.provider);
         setTrafficAware(next.trafficAware);
+        setFromCache(Boolean(next.fromCache));
         setSelectedId((prev) => {
           if (mode === "reroute") return next.routes[0]?.id ?? null;
           if (prev && next.routes.some((route) => route.id === prev)) return prev;
@@ -210,6 +245,7 @@ export function useNavigationSession({
           setSelectedId(null);
           setProvider("osrm");
           setTrafficAware(false);
+          setFromCache(false);
           setError(message);
         }
       } finally {
@@ -234,6 +270,33 @@ export function useNavigationSession({
     [load, setPhase]
   );
 
+  const restoreSavedTrip = useCallback(
+    (trip: {
+      destination: NavDestination;
+      route: NavRoute;
+      provider: NavProvider;
+      trafficAware: boolean;
+      navigating: boolean;
+    }) => {
+      setDestination(trip.destination);
+      setRoutes([trip.route]);
+      setSelectedId(trip.route.id);
+      setProvider(trip.provider);
+      setTrafficAware(trip.trafficAware);
+      setFromCache(true);
+      setError(null);
+      setLoading(false);
+      setOverviewState(false);
+      setStepsOpen(false);
+      spoken.current = new Set();
+      arrivedSpoken.current = false;
+      offCount.current = 0;
+      setPhase(trip.navigating ? "navigating" : "preview");
+      bumpFit();
+    },
+    [bumpFit, setPhase]
+  );
+
   const close = useCallback(() => {
     loadSeq.current += 1;
     cancelNavigationSpeech();
@@ -249,6 +312,7 @@ export function useNavigationSession({
     setOriginApproximate(false);
     setProvider("osrm");
     setTrafficAware(false);
+    setFromCache(false);
     spoken.current = new Set();
     arrivedSpoken.current = false;
     offCount.current = 0;
@@ -286,6 +350,7 @@ export function useNavigationSession({
         setRoutes(next.routes);
         setProvider(next.provider);
         setTrafficAware(next.trafficAware);
+        setFromCache(Boolean(next.fromCache));
         setSelectedId(next.routes[0]?.id ?? null);
         spoken.current = new Set();
         offCount.current = 0;
@@ -399,6 +464,7 @@ export function useNavigationSession({
     const dest = destinationRef.current;
     const due = Date.now() - lastRerouteAt.current >= REROUTE_MIN_MS;
     if (offCount.current < 2 || !due || !dest || rerouteInFlight.current) return;
+    if (isBrowserOffline()) return;
     lastRerouteAt.current = Date.now();
     rerouteInFlight.current = true;
     setRerouting(true);
@@ -420,7 +486,11 @@ export function useNavigationSession({
       ) {
         const key = `${selectedId}:${progress.stepIndex}:half`;
         if (!spoken.current.has(key)) {
-          if (speakNavigation(`In half a mile, ${spokenLead(step.instruction)}`)) {
+          if (
+            speakNavigation(
+              `In half a mile, ${spokenLead(withLaneVoice(step.instruction, step.lanes))}`
+            )
+          ) {
             spoken.current.add(key);
           }
         }
@@ -431,7 +501,10 @@ export function useNavigationSession({
     const keyBase = `${selectedId}:${progress.stepIndex}`;
     if (progress.distanceToManeuverMeters <= 90) {
       const key = `${keyBase}:now`;
-      if (!spoken.current.has(key) && speakNavigation(step.instruction)) {
+      if (
+        !spoken.current.has(key) &&
+        speakNavigation(withLaneVoice(step.instruction, step.lanes))
+      ) {
         spoken.current.add(key);
       }
       return;
@@ -444,7 +517,9 @@ export function useNavigationSession({
       const key = `${keyBase}:half`;
       if (
         !spoken.current.has(key) &&
-        speakNavigation(`In half a mile, ${spokenLead(step.instruction)}`)
+        speakNavigation(
+          `In half a mile, ${spokenLead(withLaneVoice(step.instruction, step.lanes))}`
+        )
       ) {
         spoken.current.add(key);
       }
@@ -468,6 +543,7 @@ export function useNavigationSession({
     progress,
     provider,
     trafficAware,
+    fromCache,
     previewTo,
     close,
     start,
@@ -476,5 +552,6 @@ export function useNavigationSession({
     toggleVoice,
     setOverview,
     toggleSteps,
+    restoreSavedTrip,
   };
 }

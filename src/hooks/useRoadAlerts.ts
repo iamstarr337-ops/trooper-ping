@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { encodeRouteParam } from "@/lib/roadAlertGeo";
 import type { RoadAlert, RoadAlertsResponse } from "@/lib/roadAlertTypes";
+import { readRecentAlerts, saveRecentAlerts } from "@/lib/offlineStore";
 
 const POLL_MS = 60_000;
 const SHOW_MS = 12_000;
@@ -56,10 +57,18 @@ async function fetchAlerts(opts: {
   if (opts.route && opts.route.length >= 2) {
     params.set("route", encodeRouteParam(opts.route));
   }
-  const res = await fetch(`/api/road-alerts?${params.toString()}`);
-  if (!res.ok) return [];
-  const data = (await res.json()) as RoadAlertsResponse;
-  return Array.isArray(data.alerts) ? data.alerts : [];
+  try {
+    const res = await fetch(`/api/road-alerts?${params.toString()}`);
+    if (!res.ok) {
+      return (await readRecentAlerts()) || [];
+    }
+    const data = (await res.json()) as RoadAlertsResponse;
+    const alerts = Array.isArray(data.alerts) ? data.alerts : [];
+    void saveRecentAlerts(alerts);
+    return alerts;
+  } catch {
+    return (await readRecentAlerts()) || [];
+  }
 }
 
 export function useRoadAlerts(opts: {

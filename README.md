@@ -4,7 +4,7 @@ Crowdsourced live highway **state-trooper / LEO** sightings for US drivers.
 
 Mobile-first map (MapLibre). Routing uses Mapbox live traffic when `MAPBOX_ACCESS_TOKEN` is set on the server, and falls back to public OSRM. Place search prefers Mapbox Geocoding v6, then ArcGIS → Nominatim → Photon. Optional 3D buildings and free AWS Terrain Tiles are available from the 2D/3D control. Street-level photos use Mapillary when `MAPILLARY_ACCESS_TOKEN` is set.
 
-**Lite (Free)** includes the full interactive map, live-traffic navigation and alternate routes, place search, recent destinations, compass, speedometer, posted speed limits with over-limit warnings, local weather, in-app live DOT cameras, route road alerts, a stopped-only local news card, dropping pings, and a nearby trooper count teaser. **TrooperPing Pro** — **$5.99/mo** — unlocks live trooper pin locations, exact nearby distances, automatic proximity alerts, and trooper-on-route warnings.
+**Lite (Free)** includes the full interactive map, live-traffic navigation and alternate routes, lane guidance, offline route hold, place search, recent destinations, compass, speedometer, posted speed limits with over-limit warnings, local weather, in-app live DOT cameras, route road alerts, a stopped-only local news card, dropping pings, and a nearby trooper count teaser. **TrooperPing Pro** — **$5.99/mo** — unlocks live trooper pin locations, exact nearby distances, automatic proximity alerts, and trooper-on-route warnings.
 
 ## Features (MVP)
 
@@ -20,6 +20,8 @@ Mobile-first map (MapLibre). Routing uses Mapbox live traffic when `MAPBOX_ACCES
 - 3D map: fill-extrusion buildings from zoom 15, pitch ~60°, two-finger tilt/rotate, max pitch 70°
 - Terrain from free AWS Open Data Terrarium DEM tiles, exaggeration 1.2 in 3D only; terrain is off during turn-by-turn
 - Mapillary street-level photos on place cards and road long-press when the server token is set
+- Lane guidance on Lite: teal lane strip as a maneuver approaches (~1 mi highway / ~0.2 mi surface), plus spoken cues such as “use the right two lanes”
+- Offline hold on Lite: service worker app shell, IndexedDB trip/steps/lanes/speed limits/pings/alerts, and OpenFreeMap corridor tiles within that provider’s download caps. Esri satellite tiles stay on the normal browser HTTP cache
 
 ## Tech
 
@@ -45,7 +47,7 @@ Mobile-first map (MapLibre). Routing uses Mapbox live traffic when `MAPBOX_ACCES
 | `POST` | `/api/presence` | Coarse heartbeat (`lat`/`lng` rounded to ~1 km) keyed by the `tp_device` cookie. Active = seen in the last 15 min. |
 | `GET` | `/api/stats?lat=&lng=` | `{ activeNearby, reportsLast7Days, cameraStates }` from real presence + ping data. Cached ~30s. |
 | `POST` | `/api/growth/ref` | Persist first-touch invite `ref` for a new visitor |
-| `GET` | `/api/navigation/route?fromLat=&fromLng=&toLat=&toLng=` | Free driving routes. Mapbox `driving-traffic` when the server token is set and under the monthly cap; otherwise public OSRM. Mapbox responses include per-segment posted limits from `annotations=maxspeed`. `{ routes, provider, trafficAware }` |
+| `GET` | `/api/navigation/route?fromLat=&fromLng=&toLat=&toLng=` | Free driving routes. Mapbox `driving-traffic` when the server token is set and under the monthly cap; otherwise public OSRM. Mapbox responses include per-segment posted limits from `annotations=maxspeed` and lane data from banner instructions / intersection lanes. `{ routes, provider, trafficAware }` |
 | `GET` | `/api/navigation/status` | `{ provider, trafficAware, mapboxConfigured, month, used, cap, remaining }` — no secrets. |
 | `GET` | `/api/navigation/speed-limit?lat=&lng=` | Free OSM posted limit for idle driving. Overpass lookup, ~50 m / 24h cache, 1 request / 10s / client. `{ mph }` or `{ mph: null }` when unknown. |
 | `GET` | `/api/places/search?q=&lat=&lng=` | Place search: Mapbox Geocoding v6, then ArcGIS → Nominatim → Photon. `{ results: [...] }` |
