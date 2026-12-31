@@ -1,8 +1,4 @@
-import fs from "fs";
-import path from "path";
-
-const DATA_DIR = path.join(process.cwd(), "data");
-const DATA_FILE = path.join(DATA_DIR, "subscribers.json");
+import { readDoc, withDocLock } from "./appStore";
 
 export type SubStatus =
   | "active"
@@ -24,68 +20,57 @@ export interface Subscriber {
   updatedAt: string;
 }
 
-function ensureFile(): Record<string, Subscriber> {
-  if (!fs.existsSync(DATA_DIR)) {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
-  }
-  if (!fs.existsSync(DATA_FILE)) {
-    fs.writeFileSync(DATA_FILE, "{}", "utf8");
-    return {};
-  }
-  try {
-    const raw = fs.readFileSync(DATA_FILE, "utf8");
-    const parsed = JSON.parse(raw) as Record<string, Subscriber>;
-    return parsed && typeof parsed === "object" ? parsed : {};
-  } catch {
-    return {};
-  }
+export function emptySubscribersFile(): Record<string, Subscriber> {
+  return {};
 }
 
-function writeAll(map: Record<string, Subscriber>): void {
-  if (!fs.existsSync(DATA_DIR)) {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
+function parseMap(raw: unknown): Record<string, Subscriber> {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return {};
   }
-  fs.writeFileSync(DATA_FILE, JSON.stringify(map, null, 2), "utf8");
+  return raw as Record<string, Subscriber>;
 }
 
 export function isActiveStatus(status: string | undefined | null): boolean {
   return status === "active" || status === "trialing";
 }
 
-export function upsertSubscriber(sub: Subscriber): Subscriber {
-  const map = ensureFile();
-  const next = { ...sub, updatedAt: new Date().toISOString() };
-  map[sub.customerId] = next;
-  if (sub.email) {
-    // secondary lookup key by lowercased email
-    map[`email:${sub.email.toLowerCase()}`] = next;
-  }
-  writeAll(map);
-  return next;
+export async function upsertSubscriber(sub: Subscriber): Promise<Subscriber> {
+  return withDocLock("subscribers", (current) => {
+    const map = parseMap(current);
+    const next = { ...sub, updatedAt: new Date().toISOString() };
+    map[sub.customerId] = next;
+    if (sub.email) {
+      map[`email:${sub.email.toLowerCase()}`] = next;
+    }
+    return { next: map, result: next };
+  });
 }
 
-export function getByCustomerId(customerId: string): Subscriber | null {
-  const map = ensureFile();
+export async function getByCustomerId(customerId: string): Promise<Subscriber | null> {
+  const map = parseMap(await readDoc("subscribers"));
   return map[customerId] || null;
 }
 
-export function getByEmail(email: string): Subscriber | null {
-  const map = ensureFile();
+export async function getByEmail(email: string): Promise<Subscriber | null> {
+  const map = parseMap(await readDoc("subscribers"));
   return map[`email:${email.toLowerCase()}`] || null;
 }
 
-export function markCanceled(customerId: string): void {
-  const map = ensureFile();
-  const existing = map[customerId];
-  if (!existing) return;
-  const next = {
-    ...existing,
-    status: "canceled" as SubStatus,
-    updatedAt: new Date().toISOString(),
-  };
-  map[customerId] = next;
-  if (existing.email) {
-    map[`email:${existing.email.toLowerCase()}`] = next;
-  }
-  writeAll(map);
+export async function markCanceled(customerId: string): Promise<void> {
+  await withDocLock("subscribers", (current) => {
+    const map = parseMap(current);
+    const existing = map[customerId];
+    if (!existing) return { next: map, result: undefined };
+    const next = {
+      ...existing,
+      status: "canceled" as SubStatus,
+      updatedAt: new Date().toISOString(),
+    };
+    map[customerId] = next;
+    if (existing.email) {
+      map[`email:${existing.email.toLowerCase()}`] = next;
+    }
+    return { next: map, result: undefined };
+  });
 }

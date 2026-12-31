@@ -41,7 +41,7 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  recordPresence(deviceId, coarse.lat, coarse.lng);
+  await recordPresence(deviceId, coarse.lat, coarse.lng);
 
   const res = NextResponse.json(
     { ok: true },

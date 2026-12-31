@@ -12,7 +12,7 @@ export async function POST() {
     return NextResponse.json(stripeMissingKeysError(), { status: 503 });
   }
 
-  const { session, subscribed } = getSessionFromCookies();
+  const { session, subscribed } = await getSessionFromCookies();
   if (!session?.customerId) {
     return NextResponse.json(
       { error: "not_authenticated", message: "No billing session. Subscribe first." },

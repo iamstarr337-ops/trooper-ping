@@ -14,7 +14,7 @@ export async function POST(
   req: NextRequest,
   { params }: { params: { id: string } }
 ) {
-  const gate = requireSubscribed();
+  const gate = await requireSubscribed();
   if (!gate.ok) return gate.response;
 
   const rl = rateLimit(`vote:${gate.customerId}:${clientKey(req)}`, 30, 60 * 60_000);
@@ -45,7 +45,7 @@ export async function POST(
     );
   }
 
-  const result = voteOnPing(id, vote, gate.customerId);
+  const result = await voteOnPing(id, vote, gate.customerId);
   if (!result.ok) {
     return NextResponse.json({ error: result.error }, { status: 404 });
   }

@@ -40,14 +40,14 @@ function readCookieId(): string | null {
  * Stripe Pro keys off the customer id. Complimentary grants and Lite use
  * the invite/growth device cookie so trust follows the same person.
  */
-export function resolveReporterIdentity(device?: {
+export async function resolveReporterIdentity(device?: {
   deviceId: string;
   minted: boolean;
-}): ReporterIdentity {
+}): Promise<ReporterIdentity> {
   const existing = readCookieId();
   const cookieId = existing || randomUUID();
   const { deviceId, minted } = device ?? resolveDeviceId();
-  const access = getSessionFromCookies();
+  const access = await getSessionFromCookies();
 
   if (access.stripeSubscribed && access.session?.customerId) {
     return {

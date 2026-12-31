@@ -9,8 +9,8 @@ export const dynamic = "force-dynamic";
  * `provider` is the engine the next uncached request would try first.
  */
 export async function GET() {
-  const quota = mapboxQuotaSnapshot();
-  const mapboxActive = mapboxReady();
+  const quota = await mapboxQuotaSnapshot();
+  const mapboxActive = await mapboxReady();
   return NextResponse.json(
     {
       provider: mapboxActive ? "mapbox" : "osrm",

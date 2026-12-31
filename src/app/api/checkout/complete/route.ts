@@ -74,7 +74,7 @@ export async function POST(req: NextRequest) {
       cs.customer_email ||
       undefined;
 
-    upsertSubscriber({
+    await upsertSubscriber({
       customerId,
       email,
       subscriptionId,
@@ -85,7 +85,7 @@ export async function POST(req: NextRequest) {
 
     const deviceId = readDeviceIdFromCookies();
     if (deviceId) {
-      linkCustomerToDevice(deviceId, customerId);
+      await linkCustomerToDevice(deviceId, customerId);
     }
 
     const subscribed = isActiveStatus(status);

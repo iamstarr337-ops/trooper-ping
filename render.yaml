@@ -25,3 +25,5 @@ services:
         sync: false
       - key: MAPBOX_MONTHLY_CAP
         value: "95000"
+      - key: DATABASE_URL
+        sync: false

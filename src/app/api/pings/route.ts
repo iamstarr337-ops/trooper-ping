@@ -59,14 +59,14 @@ export async function GET(req: NextRequest) {
   }
 
   const { deviceId, minted } = resolveDeviceId();
-  ensureGrowthUser(deviceId);
-  const access = getSessionFromCookies();
-  const grantExpiresAt = activeGrantExpiresAt({
+  await ensureGrowthUser(deviceId);
+  const access = await getSessionFromCookies();
+  const grantExpiresAt = await activeGrantExpiresAt({
     deviceId,
     customerId: access.session?.customerId,
   });
   const subscribed = access.stripeSubscribed || Boolean(grantExpiresAt);
-  const active = getActivePings();
+  const active = await getActivePings();
   const nearby = active.filter(
     (p) => distanceKm(lat, lng, p.lat, p.lng) <= radiusKm
   );
@@ -105,7 +105,7 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  const identity = resolveReporterIdentity();
+  const identity = await resolveReporterIdentity();
   const ipLimit = rateLimit(`post:${clientKey(req)}`, 5, 15 * 60_000);
   const userLimit = rateLimit(`post-user:${identity.reporterId}`, 4, 15 * 60_000);
   const hourLimit = rateLimit(`post-user-hour:${identity.reporterId}`, 8, 60 * 60_000);
@@ -144,7 +144,7 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const ping = createPing({
+  const ping = await createPing({
     lat,
     lng,
     type,
@@ -154,9 +154,9 @@ export async function POST(req: NextRequest) {
   });
   const deviceId = identity.deviceId;
   const minted = identity.deviceMinted;
-  const access = getSessionFromCookies();
+  const access = await getSessionFromCookies();
   const refFromBody = typeof b.ref === "string" ? b.ref : null;
-  const growth = recordFirstPing(deviceId, {
+  const growth = await recordFirstPing(deviceId, {
     customerId: access.session?.customerId,
     refCode: readRefFromCookies() || refFromBody,
   });

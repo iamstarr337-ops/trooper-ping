@@ -51,15 +51,15 @@ function reportMatchesNearby(
   return distanceKm(originLat, originLng, reportLat, reportLng) <= REPORTS_NEARBY_KM;
 }
 
-export function countReportsLast7Days(
+export async function countReportsLast7Days(
   lat: number,
   lng: number,
   now = Date.now()
-): number {
+): Promise<number> {
   const originState = stateFromLatLng(lat, lng);
   let count = 0;
 
-  for (const ping of getStoredPingsForStats()) {
+  for (const ping of await getStoredPingsForStats()) {
     if (isDemoLivePing(ping)) continue;
     if (!inLast7Days(ping.createdAt, now)) continue;
     if (reportMatchesNearby(ping.lat, ping.lng, lat, lng, originState)) {
@@ -67,7 +67,7 @@ export function countReportsLast7Days(
     }
   }
 
-  for (const row of getPingHistory()) {
+  for (const row of await getPingHistory()) {
     if (isDemoHistoryPing(row)) continue;
     if (!inLast7Days(row.createdAt, now)) continue;
     if (reportMatchesNearby(row.lat, row.lng, lat, lng, originState)) {
@@ -78,14 +78,18 @@ export function countReportsLast7Days(
   return count;
 }
 
-export function getPublicStats(lat: number, lng: number, now = Date.now()): PublicStats {
+export async function getPublicStats(
+  lat: number,
+  lng: number,
+  now = Date.now()
+): Promise<PublicStats> {
   const key = cacheKey(lat, lng);
   const hit = cache.get(key);
   if (hit && hit.exp > now) return hit.stats;
 
   const stats: PublicStats = {
-    activeNearby: countActiveNearby(lat, lng, now),
-    reportsLast7Days: countReportsLast7Days(lat, lng, now),
+    activeNearby: await countActiveNearby(lat, lng, now),
+    reportsLast7Days: await countReportsLast7Days(lat, lng, now),
     cameraStates: CAMERA_STATE_COUNT,
   };
 

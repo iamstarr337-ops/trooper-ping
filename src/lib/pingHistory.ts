@@ -1,10 +1,7 @@
-import fs from "fs";
-import path from "path";
 import type { Ping, PingType } from "./types";
 import { isPingType } from "./types";
+import { readDocUnsafe, withDocLock, writeDocUnsafe } from "./appStore";
 
-const DATA_DIR = path.join(process.cwd(), "data");
-const DATA_FILE = path.join(DATA_DIR, "ping-history.json");
 const MAX_HISTORY = 20_000;
 const HISTORY_MAX_AGE_MS = 180 * 24 * 60 * 60 * 1000;
 
@@ -18,7 +15,7 @@ export interface HistoryPing {
   demo?: boolean;
 }
 
-function seedHistory(): HistoryPing[] {
+export function seedHistory(): HistoryPing[] {
   const now = Date.now();
   const spots: Array<[number, number, PingType]> = [
     [30.2849, -97.7341, "moving"],
@@ -53,7 +50,7 @@ function seedHistory(): HistoryPing[] {
   return out;
 }
 
-function normalizeHistory(raw: unknown): HistoryPing | null {
+export function normalizeHistory(raw: unknown): HistoryPing | null {
   if (!raw || typeof raw !== "object") return null;
   const item = raw as Partial<HistoryPing>;
   if (!Number.isFinite(item.lat) || !Number.isFinite(item.lng)) return null;
@@ -69,6 +66,13 @@ function normalizeHistory(raw: unknown): HistoryPing | null {
   };
 }
 
+function normalizeHistoryList(raw: unknown): HistoryPing[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .map((item) => normalizeHistory(item))
+    .filter((item): item is HistoryPing => item != null);
+}
+
 function pruneHistory(rows: HistoryPing[], now = Date.now()): HistoryPing[] {
   const kept = rows.filter((row) => {
     const t = new Date(row.createdAt).getTime();
@@ -78,63 +82,44 @@ function pruneHistory(rows: HistoryPing[], now = Date.now()): HistoryPing[] {
   return kept.slice(kept.length - MAX_HISTORY);
 }
 
-function writeAll(rows: HistoryPing[]): void {
-  if (!fs.existsSync(DATA_DIR)) {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
+/** Boot-only: seed demo history when the store is missing or empty. */
+export async function seedHistoryIfEmpty(): Promise<void> {
+  const current = await readDocUnsafe<unknown>("ping-history");
+  const normalized = pruneHistory(normalizeHistoryList(current));
+  if (normalized.length > 0) {
+    await writeDocUnsafe("ping-history", normalized);
+    return;
   }
-  fs.writeFileSync(DATA_FILE, JSON.stringify(rows, null, 2), "utf8");
+  await writeDocUnsafe("ping-history", seedHistory());
 }
 
-function ensureHistory(): HistoryPing[] {
-  if (!fs.existsSync(DATA_DIR)) {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
-  }
-  if (!fs.existsSync(DATA_FILE)) {
-    const seeds = seedHistory();
-    writeAll(seeds);
-    return seeds;
-  }
-  try {
-    const raw = fs.readFileSync(DATA_FILE, "utf8");
-    const parsed = JSON.parse(raw) as unknown;
-    if (!Array.isArray(parsed) || parsed.length === 0) {
-      const seeds = seedHistory();
-      writeAll(seeds);
-      return seeds;
-    }
-    const normalized = parsed
-      .map((item) => normalizeHistory(item))
-      .filter((item): item is HistoryPing => item != null);
-    const pruned = pruneHistory(normalized);
-    if (pruned.length !== parsed.length) writeAll(pruned);
-    return pruned;
-  } catch {
-    const seeds = seedHistory();
-    writeAll(seeds);
-    return seeds;
-  }
+export async function getPingHistory(): Promise<HistoryPing[]> {
+  return withDocLock("ping-history", (current) => {
+    let rows = pruneHistory(normalizeHistoryList(current));
+    if (rows.length === 0) rows = seedHistory();
+    return { next: rows, result: rows };
+  });
 }
 
-export function getPingHistory(): HistoryPing[] {
-  return ensureHistory();
-}
-
-export function archivePings(
+export async function archivePings(
   pings: Array<Pick<Ping, "lat" | "lng" | "type" | "createdAt" | "demo">>
-): void {
+): Promise<void> {
   if (pings.length === 0) return;
-  const history = ensureHistory();
-  for (const ping of pings) {
-    if (!Number.isFinite(ping.lat) || !Number.isFinite(ping.lng)) continue;
-    history.push({
-      lat: ping.lat,
-      lng: ping.lng,
-      type: isPingType(ping.type) ? ping.type : "parked",
-      createdAt: ping.createdAt,
-      demo: ping.demo === true ? true : undefined,
-    });
-  }
-  writeAll(pruneHistory(history));
+  await withDocLock("ping-history", (current) => {
+    const history = pruneHistory(normalizeHistoryList(current));
+    const base = history.length === 0 ? seedHistory() : history;
+    for (const ping of pings) {
+      if (!Number.isFinite(ping.lat) || !Number.isFinite(ping.lng)) continue;
+      base.push({
+        lat: ping.lat,
+        lng: ping.lng,
+        type: isPingType(ping.type) ? ping.type : "parked",
+        createdAt: ping.createdAt,
+        demo: ping.demo === true ? true : undefined,
+      });
+    }
+    return { next: pruneHistory(base), result: undefined };
+  });
 }
 
 export function livePingToHistory(
