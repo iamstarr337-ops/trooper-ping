@@ -87,6 +87,13 @@ import { useLocalWeather } from "@/hooks/useLocalWeather";
 import RoadAlertBanner from "./RoadAlertBanner";
 import LocalNewsCard, { LocalNewsButton } from "./LocalNewsCard";
 import { useRoadAlerts } from "@/hooks/useRoadAlerts";
+import { useOfflineNav } from "@/hooks/useOfflineNav";
+import OfflineBanner from "./OfflineBanner";
+import {
+  clearActiveTrip,
+  readRecentPings,
+  saveRecentPings,
+} from "@/lib/offlineStore";
 import { useLocalNews } from "@/hooks/useLocalNews";
 import { useStopped } from "@/hooks/useStopped";
 import {
@@ -426,13 +433,40 @@ export default function TrooperPingApp() {
               ? `${nextNearby} active trooper${nextNearby === 1 ? "" : "s"} near you`
               : "Unlock live trooper locations with Pro"
           );
+          void saveRecentPings([], {
+            nearbyCount: nextNearby,
+            activeCount: nextActive,
+            gated: true,
+          });
         } else {
           setPings(data.pings || []);
           setStatus(
             `${nextNearby} ping${nextNearby === 1 ? "" : "s"} nearby`
           );
+          void saveRecentPings(data.pings || [], {
+            nearbyCount: nextNearby,
+            activeCount: nextActive,
+            gated: false,
+          });
         }
       } catch {
+        const saved = await readRecentPings();
+        if (saved) {
+          setNearbyCount(saved.nearbyCount);
+          setActiveCount(saved.activeCount);
+          if (saved.gated || !sub) {
+            setPings([]);
+            setStatus(
+              saved.nearbyCount > 0
+                ? `${saved.nearbyCount} active trooper${saved.nearbyCount === 1 ? "" : "s"} near you`
+                : "No signal"
+            );
+          } else {
+            setPings(saved.pings);
+            setStatus("No signal, using saved route");
+          }
+          return;
+        }
         setStatus("Could not load pings");
       }
     },
@@ -527,6 +561,78 @@ export default function TrooperPingApp() {
   });
   const navLive = nav.phase === "navigating" || nav.phase === "arrived";
   const navOpen = nav.phase !== "idle";
+  const offlineNav = useOfflineNav();
+  const persistTrip = offlineNav.persistTrip;
+  const cacheRouteTiles = offlineNav.cacheRouteTiles;
+  const restoreTrip = offlineNav.restoreTrip;
+  const restoreSavedTrip = nav.restoreSavedTrip;
+  const closeNav = nav.close;
+
+  useEffect(() => {
+    let cancelled = false;
+    void restoreTrip().then((trip) => {
+      if (cancelled || !trip) return;
+      if (!offlineNav.offline && !trip.navigating) return;
+      restoreSavedTrip({
+        destination: trip.destination,
+        route: trip.route,
+        provider: trip.provider,
+        trafficAware: trip.trafficAware,
+        navigating: trip.navigating,
+      });
+    });
+    return () => {
+      cancelled = true;
+    };
+    // Restore once on boot so a dead-zone reload can resume the saved trip.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const selectedRouteKey = nav.selectedRoute
+    ? `${nav.selectedId}:${nav.selectedRoute.distanceMeters}:${nav.selectedRoute.steps.length}`
+    : "";
+  const tripOrigin = userPosRef.current || centerRef.current;
+
+  useEffect(() => {
+    if (!nav.destination || !nav.selectedRoute) return;
+    if (nav.phase === "idle") return;
+    void persistTrip({
+      destination: nav.destination,
+      origin: tripOrigin,
+      route: nav.selectedRoute,
+      provider: nav.provider,
+      trafficAware: nav.trafficAware,
+      navigating: nav.phase === "navigating" || nav.phase === "arrived",
+    });
+    if (nav.phase === "navigating") {
+      void cacheRouteTiles(nav.selectedRoute);
+    }
+    // Persist when the chosen route or trip phase changes, not on every GPS tick.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    nav.destination,
+    selectedRouteKey,
+    nav.phase,
+    nav.provider,
+    nav.trafficAware,
+    persistTrip,
+    cacheRouteTiles,
+  ]);
+
+  const hadTripRef = useRef(false);
+  const setOfflineReady = offlineNav.setOfflineReady;
+  const setUsingSavedRoute = offlineNav.setUsingSavedRoute;
+  useEffect(() => {
+    if (nav.phase !== "idle") {
+      hadTripRef.current = true;
+      return;
+    }
+    if (!hadTripRef.current) return;
+    hadTripRef.current = false;
+    void clearActiveTrip();
+    setOfflineReady(false);
+    setUsingSavedRoute(false);
+  }, [nav.phase, setOfflineReady, setUsingSavedRoute]);
   navLiveRef.current = navLive;
   useScreenWakeLock(nav.phase === "navigating");
   const postedLimitMph = usePostedSpeedLimit({
@@ -1565,6 +1671,18 @@ export default function TrooperPingApp() {
         />
       )}
 
+      {!navLive && (
+        <div className="pointer-events-none absolute inset-x-0 z-40 flex justify-center" style={{ top: "calc(var(--tp-safe-top) + 52px)" }}>
+          <OfflineBanner
+            offline={offlineNav.offline}
+            usingSavedRoute={offlineNav.usingSavedRoute || nav.fromCache}
+            offlineReady={false}
+            updateReady={offlineNav.updateReady}
+            onReloadUpdate={offlineNav.reloadUpdate}
+          />
+        </div>
+      )}
+
       {navLive && !pinDrop && (
         <div className="tp-nav-top">
           <ManeuverBanner
@@ -1577,8 +1695,18 @@ export default function TrooperPingApp() {
             stepsOpen={nav.stepsOpen}
             steps={nav.selectedRoute?.steps ?? []}
             stepIndex={nav.progress?.stepIndex ?? 0}
+            speedLimitMph={postedLimitMph}
             onToggleSteps={nav.toggleSteps}
           />
+          <div className="pt-2">
+            <OfflineBanner
+              offline={offlineNav.offline}
+              usingSavedRoute={offlineNav.usingSavedRoute || nav.fromCache}
+              offlineReady={offlineNav.offlineReady}
+              updateReady={offlineNav.updateReady}
+              onReloadUpdate={offlineNav.reloadUpdate}
+            />
+          </div>
           {subscribed && proximity.banner && (
             <div className="px-3 pt-2">
               <ProximityAlertCard
@@ -1900,7 +2028,11 @@ export default function TrooperPingApp() {
             if (!userPos) requestLiveGps();
             nav.start();
           }}
-          onClose={nav.close}
+          offlineReady={offlineNav.offlineReady}
+          onClose={() => {
+            closeNav();
+            void clearActiveTrip();
+          }}
           onEnableGps={requestLiveGps}
         />
       )}

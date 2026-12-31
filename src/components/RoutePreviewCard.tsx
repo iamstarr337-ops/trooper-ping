@@ -22,6 +22,7 @@ interface RoutePreviewCardProps {
   onStart: () => void;
   onClose: () => void;
   onEnableGps: () => void;
+  offlineReady?: boolean;
 }
 
 export default function RoutePreviewCard({
@@ -37,6 +38,7 @@ export default function RoutePreviewCard({
   onStart,
   onClose,
   onEnableGps,
+  offlineReady = false,
 }: RoutePreviewCardProps) {
   const now = Date.now();
   const selected =
@@ -129,6 +131,15 @@ export default function RoutePreviewCard({
               );
             })}
           </div>
+        )}
+
+        {offlineReady && (
+          <p
+            data-testid="offline-ready"
+            className="mb-2 px-1 text-[12px] font-semibold text-brand-teal"
+          >
+            Offline ready
+          </p>
         )}
 
         {routeAlertCount > 0 && (

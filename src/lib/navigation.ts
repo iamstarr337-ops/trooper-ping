@@ -1,6 +1,13 @@
 /** Normalized driving routes. Shared by the routing proxy and the map UI. */
 
 import { flattenMapboxMaxspeedMph } from "@/lib/speedLimit";
+import {
+  laneVoicePhrase,
+  readLaneList,
+  type NavLane,
+} from "@/lib/laneGuidance";
+
+export type { NavLane };
 
 export const NAV_USER_AGENT =
   "TrooperPing/1.0 (driving navigation; +https://trooperping.com; support@trooperping.com)";
@@ -28,6 +35,10 @@ export interface NavStep {
   durationSeconds: number;
   /** GeoJSON order: [lng, lat] */
   location: [number, number];
+  /** Lanes at this maneuver, left to right, when the provider reports them. */
+  lanes?: NavLane[];
+  /** Spoken cue such as "use the right two lanes". */
+  laneVoice?: string;
 }
 
 export interface CongestionSegment {
@@ -72,12 +83,42 @@ interface OsrmManeuver {
   bearing_after?: number;
 }
 
+interface OsrmLane {
+  valid?: boolean;
+  active?: boolean;
+  indications?: unknown;
+  directions?: unknown;
+  valid_indication?: string;
+  active_direction?: string;
+}
+
+interface OsrmIntersection {
+  lanes?: OsrmLane[];
+}
+
+interface MapboxBannerComponent {
+  type?: string;
+  directions?: unknown;
+  active?: boolean;
+  active_direction?: string;
+}
+
+interface MapboxBanner {
+  distanceAlongGeometry?: number;
+  primary?: { components?: MapboxBannerComponent[] };
+  secondary?: { components?: MapboxBannerComponent[] };
+  sub?: { components?: MapboxBannerComponent[] };
+}
+
 interface OsrmStep {
   distance?: number;
   duration?: number;
   name?: string;
   ref?: string;
   maneuver?: OsrmManeuver & { instruction?: string };
+  intersections?: OsrmIntersection[];
+  bannerInstructions?: MapboxBanner[];
+  banner_instructions?: MapboxBanner[];
 }
 
 interface OsrmLeg {
@@ -240,8 +281,56 @@ function readLocation(raw: number[] | undefined): [number, number] | null {
   return [lng, lat];
 }
 
+function lanesFromBanner(step: OsrmStep | undefined): NavLane[] | undefined {
+  if (!step) return undefined;
+  const banners = step.bannerInstructions || step.banner_instructions || [];
+  for (const banner of banners) {
+    const groups = [
+      banner.sub?.components,
+      banner.primary?.components,
+      banner.secondary?.components,
+    ];
+    for (const components of groups) {
+      if (!components) continue;
+      const lanes = components.filter((component) => component.type === "lane");
+      const parsed = readLaneList(lanes);
+      if (parsed && parsed.length >= 2) return parsed;
+    }
+  }
+  return undefined;
+}
+
+function lanesFromIntersections(step: OsrmStep | undefined): NavLane[] | undefined {
+  if (!step?.intersections) return undefined;
+  for (const intersection of step.intersections) {
+    const parsed = readLaneList(intersection.lanes);
+    if (parsed && parsed.length >= 2) return parsed;
+  }
+  for (let i = step.intersections.length - 1; i >= 0; i--) {
+    const parsed = readLaneList(step.intersections[i]?.lanes);
+    if (parsed && parsed.length >= 2) return parsed;
+  }
+  return undefined;
+}
+
+function attachLaneGuidance(rawSteps: OsrmStep[], steps: NavStep[]): void {
+  for (let i = 0; i < steps.length; i++) {
+    const prev = i > 0 ? rawSteps[i - 1] : undefined;
+    const current = rawSteps[i];
+    const lanes =
+      lanesFromBanner(prev) ||
+      lanesFromIntersections(current) ||
+      lanesFromIntersections(prev);
+    if (!lanes) continue;
+    steps[i].lanes = lanes;
+    const phrase = laneVoicePhrase(lanes);
+    if (phrase) steps[i].laneVoice = phrase;
+  }
+}
+
 function normalizeSteps(legs: OsrmLeg[] | undefined): NavStep[] {
   const steps: NavStep[] = [];
+  const rawSteps: OsrmStep[] = [];
   for (const leg of legs || []) {
     for (const step of leg.steps || []) {
       const location = readLocation(step.maneuver?.location);
@@ -262,6 +351,7 @@ function normalizeSteps(legs: OsrmLeg[] | undefined): NavStep[] {
           }),
         180
       );
+      rawSteps.push(step);
       steps.push({
         instruction,
         maneuverType,
@@ -273,6 +363,7 @@ function normalizeSteps(legs: OsrmLeg[] | undefined): NavStep[] {
       });
     }
   }
+  attachLaneGuidance(rawSteps, steps);
   return steps;
 }
 

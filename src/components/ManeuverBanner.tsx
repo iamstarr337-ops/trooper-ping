@@ -2,7 +2,9 @@
 
 import { useEffect } from "react";
 import { formatNavDistance } from "@/lib/navFormat";
+import { shouldShowLanes } from "@/lib/laneGuidance";
 import type { NavStep } from "@/lib/navigation";
+import LaneStrip from "./LaneStrip";
 import ManeuverIcon from "./ManeuverIcon";
 
 interface ManeuverBannerProps {
@@ -15,6 +17,7 @@ interface ManeuverBannerProps {
   stepsOpen: boolean;
   steps: NavStep[];
   stepIndex: number;
+  speedLimitMph?: number | null;
   onToggleSteps: () => void;
 }
 
@@ -28,6 +31,7 @@ export default function ManeuverBanner({
   stepsOpen,
   steps,
   stepIndex,
+  speedLimitMph = null,
   onToggleSteps,
 }: ManeuverBannerProps) {
   useEffect(() => {
@@ -47,6 +51,15 @@ export default function ManeuverBanner({
         ? thenStep.instruction
         : thenStep.instruction
       : "";
+  const showLanes = shouldShowLanes({
+    lanes: step?.lanes,
+    distanceMeters,
+    streetName: step?.streetName,
+    maneuverType: step?.maneuverType,
+    instruction: step?.instruction,
+    speedLimitMph,
+    arrived,
+  });
 
   return (
     <div className="px-3">
@@ -92,6 +105,7 @@ export default function ManeuverBanner({
           </div>
         )}
       </div>
+      {showLanes && step?.lanes && <LaneStrip lanes={step.lanes} />}
 
       {stepsOpen && (
         <div
