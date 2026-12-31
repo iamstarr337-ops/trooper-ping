@@ -1,5 +1,3 @@
-import fs from "fs";
-import path from "path";
 import { v4 as uuidv4 } from "uuid";
 import {
   MAX_FLAGS_BEFORE_HIDE,
@@ -24,11 +22,9 @@ import {
 } from "./trustPolicy";
 import { applyTrustDelta, getReporterTier, recordReporterPing } from "./trustStore";
 import { voterOwnsPing } from "./reporter";
+import { readDocUnsafe, withDocLock, writeDocUnsafe } from "./appStore";
 
-const DATA_DIR = path.join(process.cwd(), "data");
-const DATA_FILE = path.join(DATA_DIR, "pings.json");
-
-function seedPings(): Ping[] {
+export function seedPings(): Ping[] {
   const now = Date.now();
   const mk = (
     lat: number,
@@ -61,7 +57,7 @@ function seedPings(): Ping[] {
   ];
 }
 
-function normalizePing(raw: Partial<Ping> & { id?: string }): Ping | null {
+export function normalizePing(raw: Partial<Ping> & { id?: string }): Ping | null {
   if (!raw || typeof raw.id !== "string") return null;
   if (!Number.isFinite(raw.lat) || !Number.isFinite(raw.lng)) return null;
   const type: PingType = isPingType(raw.type) ? raw.type : "parked";
@@ -100,6 +96,13 @@ function normalizePing(raw: Partial<Ping> & { id?: string }): Ping | null {
   };
 }
 
+function normalizePingList(raw: unknown): Ping[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .map((item) => normalizePing(item as Partial<Ping>))
+    .filter((item): item is Ping => item != null);
+}
+
 /** Drop server-only voter ids before a ping leaves the store. */
 export function toPublicPing(ping: Ping): Ping {
   const normalized = normalizePing(ping);
@@ -125,47 +128,20 @@ export function toPublicPing(ping: Ping): Ping {
   return publicPing;
 }
 
-function ensureStore(): Ping[] {
-  if (!fs.existsSync(DATA_DIR)) {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
-  }
-  if (!fs.existsSync(DATA_FILE)) {
-    const seeds = seedPings();
-    fs.writeFileSync(DATA_FILE, JSON.stringify(seeds, null, 2), "utf8");
-    return seeds;
-  }
-  try {
-    const raw = fs.readFileSync(DATA_FILE, "utf8");
-    const parsed = JSON.parse(raw) as unknown;
-    if (!Array.isArray(parsed) || parsed.length === 0) {
-      const seeds = seedPings();
-      fs.writeFileSync(DATA_FILE, JSON.stringify(seeds, null, 2), "utf8");
-      return seeds;
+/** Boot-only: seed demo pings when the store is missing or empty. */
+export async function seedPingsIfEmpty(): Promise<void> {
+  const current = await readDocUnsafe<unknown>("pings");
+  const normalized = normalizePingList(current);
+  if (normalized.length > 0) {
+    if (!Array.isArray(current) || normalized.length !== current.length) {
+      await writeDocUnsafe("pings", normalized);
     }
-    const normalized = parsed
-      .map((item) => normalizePing(item as Partial<Ping>))
-      .filter((item): item is Ping => item != null);
-    if (normalized.length === 0) {
-      const seeds = seedPings();
-      fs.writeFileSync(DATA_FILE, JSON.stringify(seeds, null, 2), "utf8");
-      return seeds;
-    }
-    return normalized;
-  } catch {
-    const seeds = seedPings();
-    fs.writeFileSync(DATA_FILE, JSON.stringify(seeds, null, 2), "utf8");
-    return seeds;
+    return;
   }
+  await writeDocUnsafe("pings", seedPings());
 }
 
-function writeAll(pings: Ping[]): void {
-  if (!fs.existsSync(DATA_DIR)) {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
-  }
-  fs.writeFileSync(DATA_FILE, JSON.stringify(pings, null, 2), "utf8");
-}
-
-function prune(pings: Ping[]): Ping[] {
+async function prune(pings: Ping[]): Promise<Ping[]> {
   const now = Date.now();
   const kept: Ping[] = [];
   const expired: Ping[] = [];
@@ -176,21 +152,27 @@ function prune(pings: Ping[]): Ping[] {
     else kept.push(ping);
   }
   if (expired.length > 0) {
-    archivePings(expired);
+    await archivePings(expired);
     for (const ping of expired) {
       if (ping.reporterId && (ping.confirmations || 0) === 0) {
-        applyTrustDelta(ping.reporterId, TRUST_DELTA_NO_CONFIRM, "unconfirmed");
+        await applyTrustDelta(ping.reporterId, TRUST_DELTA_NO_CONFIRM, "unconfirmed");
       }
     }
   }
   return kept;
 }
 
-function loadActivePings(): Ping[] {
-  let pings = ensureStore();
-  const before = pings.length;
-  pings = prune(pings);
-  if (pings.length !== before) writeAll(pings);
+async function loadActivePings(): Promise<Ping[]> {
+  const pings = await withDocLock("pings", async (current) => {
+    let list = normalizePingList(current);
+    if (list.length === 0) list = seedPings();
+    const before = list.length;
+    list = await prune(list);
+    return {
+      next: list.length !== before || !Array.isArray(current) ? list : list,
+      result: list,
+    };
+  });
 
   return pings
     .filter((p) => p.flags < MAX_FLAGS_BEFORE_HIDE)
@@ -202,75 +184,83 @@ function loadActivePings(): Ping[] {
 }
 
 /** All currently visible pings (not expired, not hidden by flags or gone votes). */
-export function getActivePings(): Ping[] {
-  return loadActivePings().map(toPublicPing);
+export async function getActivePings(): Promise<Ping[]> {
+  return (await loadActivePings()).map(toPublicPing);
 }
 
 /**
- * Live pings still on disk after expiry prune, including flagged/hidden ones.
+ * Live pings still stored after expiry prune, including flagged/hidden ones.
  * Used for honest report counts; demo seeds stay marked.
  */
-export function getStoredPingsForStats(): Ping[] {
-  let pings = ensureStore();
-  const before = pings.length;
-  pings = prune(pings);
-  if (pings.length !== before) writeAll(pings);
-  return pings;
+export async function getStoredPingsForStats(): Promise<Ping[]> {
+  return withDocLock("pings", async (current) => {
+    let list = normalizePingList(current);
+    if (list.length === 0) list = seedPings();
+    list = await prune(list);
+    return { next: list, result: list };
+  });
 }
 
-export function createPing(input: {
+export async function createPing(input: {
   lat: number;
   lng: number;
   type: PingType;
   note?: string;
   anonymous?: boolean;
   reporterId?: string;
-}): Ping {
-  const pings = prune(ensureStore());
+}): Promise<Ping> {
   const reporterId = input.reporterId;
   const trustTier: TrustTier = reporterId
-    ? getReporterTier(reporterId)
+    ? await getReporterTier(reporterId)
     : "neutral";
-  if (reporterId) recordReporterPing(reporterId);
-  const ping: Ping = {
-    id: uuidv4(),
-    lat: input.lat,
-    lng: input.lng,
-    type: input.type,
-    note: input.note,
-    createdAt: new Date().toISOString(),
-    flags: 0,
-    confirmations: 0,
-    goneVotes: 0,
-    anonymous: input.anonymous !== false,
-    voteIds: { still: [], gone: [] },
-    reporterId,
-    trustTier,
-  };
-  pings.push(ping);
-  writeAll(pings);
-  return toPublicPing(ping);
+  if (reporterId) await recordReporterPing(reporterId);
+
+  return withDocLock("pings", async (current) => {
+    let pings = normalizePingList(current);
+    if (pings.length === 0) pings = seedPings();
+    pings = await prune(pings);
+    const ping: Ping = {
+      id: uuidv4(),
+      lat: input.lat,
+      lng: input.lng,
+      type: input.type,
+      note: input.note,
+      createdAt: new Date().toISOString(),
+      flags: 0,
+      confirmations: 0,
+      goneVotes: 0,
+      anonymous: input.anonymous !== false,
+      voteIds: { still: [], gone: [] },
+      reporterId,
+      trustTier,
+    };
+    pings.push(ping);
+    return { next: pings, result: toPublicPing(ping) };
+  });
 }
 
-export function flagPing(
+export async function flagPing(
   id: string
-): { ok: boolean; flags?: number; error?: string } {
-  const pings = prune(ensureStore());
-  const idx = pings.findIndex((p) => p.id === id);
-  if (idx === -1) return { ok: false, error: "not_found" };
-  pings[idx] = { ...pings[idx], flags: pings[idx].flags + 1 };
-  if (pings[idx].reporterId) {
-    applyTrustDelta(pings[idx].reporterId, TRUST_DELTA_FLAG, "flags");
-  }
-  writeAll(pings);
-  return { ok: true, flags: pings[idx].flags };
+): Promise<{ ok: boolean; flags?: number; error?: string }> {
+  return withDocLock<{ ok: boolean; flags?: number; error?: string }>("pings", async (current) => {
+    let pings = normalizePingList(current);
+    if (pings.length === 0) pings = seedPings();
+    pings = await prune(pings);
+    const idx = pings.findIndex((p) => p.id === id);
+    if (idx === -1) return { next: pings, result: { ok: false, error: "not_found" } };
+    pings[idx] = { ...pings[idx], flags: pings[idx].flags + 1 };
+    if (pings[idx].reporterId) {
+      await applyTrustDelta(pings[idx].reporterId, TRUST_DELTA_FLAG, "flags");
+    }
+    return { next: pings, result: { ok: true, flags: pings[idx].flags } };
+  });
 }
 
-export function voteOnPing(
+export async function voteOnPing(
   id: string,
   vote: PingVote,
   voterId: string
-): {
+): Promise<{
   ok: boolean;
   error?: string;
   duplicate?: boolean;
@@ -278,55 +268,71 @@ export function voteOnPing(
   confirmations?: number;
   goneVotes?: number;
   freshAt?: string;
-} {
-  const pings = prune(ensureStore());
-  const idx = pings.findIndex((p) => p.id === id);
-  if (idx === -1) return { ok: false, error: "not_found" };
+}> {
+  return withDocLock<{
+    ok: boolean;
+    error?: string;
+    duplicate?: boolean;
+    cleared?: boolean;
+    confirmations?: number;
+    goneVotes?: number;
+    freshAt?: string;
+  }>("pings", async (current) => {
+    let pings = normalizePingList(current);
+    if (pings.length === 0) pings = seedPings();
+    pings = await prune(pings);
+    const idx = pings.findIndex((p) => p.id === id);
+    if (idx === -1) {
+      return { next: pings, result: { ok: false, error: "not_found" } };
+    }
 
-  const ping = { ...pings[idx] };
-  const stillIds = [...(ping.voteIds?.still || [])];
-  const goneIds = [...(ping.voteIds?.gone || [])];
-  const already =
-    vote === "still" ? stillIds.includes(voterId) : goneIds.includes(voterId);
-  const ownPing = voterOwnsPing(ping.reporterId, voterId);
+    const ping = { ...pings[idx] };
+    const stillIds = [...(ping.voteIds?.still || [])];
+    const goneIds = [...(ping.voteIds?.gone || [])];
+    const already =
+      vote === "still" ? stillIds.includes(voterId) : goneIds.includes(voterId);
+    const ownPing = voterOwnsPing(ping.reporterId, voterId);
 
-  if (!already) {
-    if (vote === "still") {
-      stillIds.push(voterId);
-      ping.confirmations += 1;
-      ping.freshAt = new Date().toISOString();
-      if (!ownPing) {
-        applyTrustDelta(ping.reporterId, TRUST_DELTA_STILL, "confirms");
-      }
-    } else {
-      goneIds.push(voterId);
-      ping.goneVotes += 1;
-      if (!ownPing) {
-        applyTrustDelta(ping.reporterId, TRUST_DELTA_GONE, "gone");
+    if (!already) {
+      if (vote === "still") {
+        stillIds.push(voterId);
+        ping.confirmations += 1;
+        ping.freshAt = new Date().toISOString();
+        if (!ownPing) {
+          await applyTrustDelta(ping.reporterId, TRUST_DELTA_STILL, "confirms");
+        }
+      } else {
+        goneIds.push(voterId);
+        ping.goneVotes += 1;
+        if (!ownPing) {
+          await applyTrustDelta(ping.reporterId, TRUST_DELTA_GONE, "gone");
+        }
       }
     }
-  }
 
-  ping.voteIds = {
-    still: stillIds.slice(-MAX_VOTE_IDS),
-    gone: goneIds.slice(-MAX_VOTE_IDS),
-  };
+    ping.voteIds = {
+      still: stillIds.slice(-MAX_VOTE_IDS),
+      gone: goneIds.slice(-MAX_VOTE_IDS),
+    };
 
-  const cleared = ping.goneVotes >= MAX_GONE_VOTES;
-  if (cleared) {
-    archivePings([ping]);
-    pings.splice(idx, 1);
-  } else {
-    pings[idx] = ping;
-  }
-  writeAll(pings);
+    const cleared = ping.goneVotes >= MAX_GONE_VOTES;
+    if (cleared) {
+      await archivePings([ping]);
+      pings.splice(idx, 1);
+    } else {
+      pings[idx] = ping;
+    }
 
-  return {
-    ok: true,
-    duplicate: already,
-    cleared,
-    confirmations: ping.confirmations,
-    goneVotes: ping.goneVotes,
-    freshAt: ping.freshAt,
-  };
+    return {
+      next: pings,
+      result: {
+        ok: true,
+        duplicate: already,
+        cleared,
+        confirmations: ping.confirmations,
+        goneVotes: ping.goneVotes,
+        freshAt: ping.freshAt,
+      },
+    };
+  });
 }

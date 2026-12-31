@@ -2,9 +2,7 @@
  * One-phone-once invite verification records. Stores salted hashes only.
  */
 
-import { readJsonFile, writeJsonFile } from "./jsonStore";
-
-const FILE = "phones.json";
+import { readDoc, withDocLock } from "./appStore";
 
 export interface PhoneClaim {
   hash: string;
@@ -17,61 +15,65 @@ interface PhoneFile {
   devices: Record<string, string>;
 }
 
-function emptyFile(): PhoneFile {
+export function emptyPhoneFile(): PhoneFile {
   return { hashes: {}, devices: {} };
 }
 
-function read(): PhoneFile {
-  const raw = readJsonFile<Partial<PhoneFile>>(FILE, emptyFile());
+function parsePhoneFile(raw: unknown): PhoneFile {
+  const parsed = raw && typeof raw === "object" ? (raw as Partial<PhoneFile>) : {};
   return {
-    hashes: raw.hashes && typeof raw.hashes === "object" ? raw.hashes : {},
-    devices: raw.devices && typeof raw.devices === "object" ? raw.devices : {},
+    hashes: parsed.hashes && typeof parsed.hashes === "object" ? parsed.hashes : {},
+    devices: parsed.devices && typeof parsed.devices === "object" ? parsed.devices : {},
   };
 }
 
-function write(data: PhoneFile): void {
-  writeJsonFile(FILE, data);
+async function read(): Promise<PhoneFile> {
+  return parsePhoneFile(await readDoc("phones"));
 }
 
-export function phoneHashClaim(hash: string): PhoneClaim | null {
+export async function phoneHashClaim(hash: string): Promise<PhoneClaim | null> {
   if (!hash) return null;
-  return read().hashes[hash] || null;
+  return (await read()).hashes[hash] || null;
 }
 
-export function devicePhoneHash(deviceId: string): string | null {
+export async function devicePhoneHash(deviceId: string): Promise<string | null> {
   if (!deviceId) return null;
-  return read().devices[deviceId] || null;
+  return (await read()).devices[deviceId] || null;
 }
 
-export function phoneHashAlreadyUsed(
+export async function phoneHashAlreadyUsed(
   hash: string,
   deviceId?: string | null
-): boolean {
-  const claim = phoneHashClaim(hash);
+): Promise<boolean> {
+  const claim = await phoneHashClaim(hash);
   if (!claim) return false;
   if (deviceId && claim.deviceId === deviceId) return false;
   return true;
 }
 
-export function claimPhoneHash(hash: string, deviceId: string): {
+export async function claimPhoneHash(
+  hash: string,
+  deviceId: string
+): Promise<{
   ok: boolean;
   reason?: "already_used";
-} {
-  const data = read();
-  const existing = data.hashes[hash];
-  if (existing && existing.deviceId !== deviceId) {
-    return { ok: false, reason: "already_used" };
-  }
-  const previousHash = data.devices[deviceId];
-  if (previousHash && previousHash !== hash && data.hashes[previousHash]?.deviceId === deviceId) {
-    delete data.hashes[previousHash];
-  }
-  data.hashes[hash] = {
-    hash,
-    deviceId,
-    claimedAt: existing?.claimedAt || new Date().toISOString(),
-  };
-  data.devices[deviceId] = hash;
-  write(data);
-  return { ok: true };
+}> {
+  return withDocLock<{ ok: boolean; reason?: "already_used" }>("phones", (current) => {
+    const data = parsePhoneFile(current);
+    const existing = data.hashes[hash];
+    if (existing && existing.deviceId !== deviceId) {
+      return { next: data, result: { ok: false, reason: "already_used" as const } };
+    }
+    const previousHash = data.devices[deviceId];
+    if (previousHash && previousHash !== hash && data.hashes[previousHash]?.deviceId === deviceId) {
+      delete data.hashes[previousHash];
+    }
+    data.hashes[hash] = {
+      hash,
+      deviceId,
+      claimedAt: existing?.claimedAt || new Date().toISOString(),
+    };
+    data.devices[deviceId] = hash;
+    return { next: data, result: { ok: true } };
+  });
 }

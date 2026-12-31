@@ -17,16 +17,16 @@ export interface TrialOffer {
   trialAlreadyUsed: boolean;
 }
 
-export function trialOfferForCheckout(opts: {
+export async function trialOfferForCheckout(opts: {
   deviceId?: string | null;
   customerId?: string | null;
   email?: string | null;
-}): TrialOffer {
-  const pendingInviteDays = pendingInviteDaysFor({
+}): Promise<TrialOffer> {
+  const pendingInviteDays = await pendingInviteDaysFor({
     deviceId: opts.deviceId,
     customerId: opts.customerId,
   });
-  const trialAlreadyUsed = emailAlreadyUsedTrial(opts.email, opts.customerId);
+  const trialAlreadyUsed = await emailAlreadyUsedTrial(opts.email, opts.customerId);
   if (trialAlreadyUsed) {
     return {
       trialDays: 0,
@@ -35,7 +35,7 @@ export function trialOfferForCheckout(opts: {
       trialAlreadyUsed: true,
     };
   }
-  const earlyReporter = eligibleForEarlyReporterTrial({
+  const earlyReporter = await eligibleForEarlyReporterTrial({
     deviceId: opts.deviceId,
     customerId: opts.customerId,
   });

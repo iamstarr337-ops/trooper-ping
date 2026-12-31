@@ -420,7 +420,7 @@ async function searchMapbox(
   lat?: number,
   lng?: number
 ): Promise<PlaceResult[]> {
-  if (!mapboxReady()) {
+  if (!(await mapboxReady())) {
     throw new Error("mapbox_unavailable");
   }
   const params = new URLSearchParams({
@@ -573,7 +573,7 @@ export async function reverseMapbox(
   lat: number,
   lng: number
 ): Promise<string | null> {
-  if (!mapboxReady()) return null;
+  if (!(await mapboxReady())) return null;
   const params = new URLSearchParams({
     longitude: String(lng),
     latitude: String(lat),
@@ -630,7 +630,7 @@ export async function reversePoiMapbox(
   lat: number,
   lng: number
 ): Promise<ReversePoiOutcome | null> {
-  if (!mapboxReady()) return null;
+  if (!(await mapboxReady())) return null;
   const params = new URLSearchParams({
     longitude: String(lng),
     latitude: String(lat),

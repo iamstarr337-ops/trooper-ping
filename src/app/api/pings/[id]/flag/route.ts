@@ -13,7 +13,7 @@ export async function POST(
   req: NextRequest,
   { params }: { params: { id: string } }
 ) {
-  const gate = requireSubscribed();
+  const gate = await requireSubscribed();
   if (!gate.ok) return gate.response;
 
   const rl = rateLimit(`flag:${clientKey(req)}`, 20, 60 * 60_000);
@@ -29,7 +29,7 @@ export async function POST(
     return NextResponse.json({ error: "missing_id" }, { status: 400 });
   }
 
-  const result = flagPing(id);
+  const result = await flagPing(id);
   if (!result.ok) {
     return NextResponse.json({ error: result.error }, { status: 404 });
   }

@@ -18,18 +18,18 @@ import { trialOfferForCheckout } from "@/lib/trialCheckout";
 
 export async function GET() {
   const { deviceId, minted } = resolveDeviceId();
-  const access = getSessionFromCookies();
+  const access = await getSessionFromCookies();
 
   if (access.session?.customerId) {
-    linkCustomerToDevice(deviceId, access.session.customerId);
+    await linkCustomerToDevice(deviceId, access.session.customerId);
   }
 
-  const growth = publicGrowthState(deviceId);
+  const growth = await publicGrowthState(deviceId);
   const grantExpiresAt = growth.grantExpiresAt;
   const subscribed = access.stripeSubscribed || growth.grantActive;
-  const identity = resolveReporterIdentity({ deviceId, minted });
+  const identity = await resolveReporterIdentity({ deviceId, minted });
   const smsAvailable = phoneVerificationAvailable();
-  const offer = trialOfferForCheckout({
+  const offer = await trialOfferForCheckout({
     deviceId,
     customerId: access.session?.customerId,
     email: access.session?.email,
@@ -52,10 +52,10 @@ export async function GET() {
     grantActive: growth.grantActive,
     inviteCode: growth.inviteCode,
     inviteUrl: `${appUrl()}/?ref=${growth.inviteCode}`,
-    earlyReporterRemaining: growth.earlyReporterRemaining ?? earlyReporterRemaining(),
+    earlyReporterRemaining: growth.earlyReporterRemaining ?? (await earlyReporterRemaining()),
     earlyReporterCap: EARLY_REPORTER_CAP,
     firstPingAt: growth.firstPingAt,
-    trustedReporter: isTrustedReporter(identity.reporterId),
+    trustedReporter: await isTrustedReporter(identity.reporterId),
     phoneVerified: growth.phoneVerified,
     phoneVerificationAvailable: smsAvailable,
     inviteVerificationNeeded,

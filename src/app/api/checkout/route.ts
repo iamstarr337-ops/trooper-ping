@@ -27,10 +27,10 @@ export async function POST(req: NextRequest) {
   }
 
   const { deviceId, minted } = resolveDeviceId();
-  ensureGrowthUser(deviceId);
-  const access = getSessionFromCookies();
+  await ensureGrowthUser(deviceId);
+  const access = await getSessionFromCookies();
   const knownEmail = email || access.session?.email;
-  const offer = trialOfferForCheckout({
+  const offer = await trialOfferForCheckout({
     deviceId,
     customerId: access.session?.customerId,
     email: knownEmail,

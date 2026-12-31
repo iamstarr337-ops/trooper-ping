@@ -55,7 +55,7 @@ export async function POST(req: NextRequest) {
   }
 
   const { deviceId, minted } = resolveDeviceId();
-  ensureGrowthUser(deviceId);
+  await ensureGrowthUser(deviceId);
   const deviceLimit = rateLimit(`sms-device:${deviceId}`, 5, 60 * 60_000);
   if (!deviceLimit.ok) {
     return NextResponse.json(
@@ -67,7 +67,7 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  if (phoneHashAlreadyUsed(phoneHash, deviceId)) {
+  if (await phoneHashAlreadyUsed(phoneHash, deviceId)) {
     const res = NextResponse.json(
       {
         error: "phone_already_used",

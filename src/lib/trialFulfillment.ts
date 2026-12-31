@@ -159,10 +159,10 @@ export async function fulfillCheckoutSession(opts: {
   const deviceId =
     opts.deviceId ||
     session.metadata?.deviceId ||
-    getDeviceIdForCustomer(customerId);
+    (await getDeviceIdForCustomer(customerId));
 
   if (deviceId) {
-    linkCustomerToDevice(deviceId, customerId);
+    await linkCustomerToDevice(deviceId, customerId);
   }
 
   let subscription = await loadSubscription(stripe, session);
@@ -180,13 +180,13 @@ export async function fulfillCheckoutSession(opts: {
       subscription,
       customerId
     );
-    const repeatFingerprint = fingerprintAlreadyUsedTrial(
+    const repeatFingerprint = await fingerprintAlreadyUsedTrial(
       fingerprint,
       customerId
     );
-    const repeatEmail = emailAlreadyUsedTrial(email, customerId);
-    const priorFingerprint = fingerprintTrialRecord(fingerprint);
-    const priorEmail = emailTrialRecord(email);
+    const repeatEmail = await emailAlreadyUsedTrial(email, customerId);
+    const priorFingerprint = await fingerprintTrialRecord(fingerprint);
+    const priorEmail = await emailTrialRecord(email);
     const priorRevoked = Boolean(
       (priorFingerprint?.customerId === customerId && priorFingerprint.revoked) ||
         (priorEmail?.customerId === customerId && priorEmail.revoked)
@@ -208,7 +208,7 @@ export async function fulfillCheckoutSession(opts: {
       subscription = await revokeRepeatTrial(stripe, subscription);
       trialAlreadyUsed = true;
       trialRevoked = true;
-      recordTrialUse({
+      await recordTrialUse({
         customerId,
         email,
         fingerprint,
@@ -216,10 +216,10 @@ export async function fulfillCheckoutSession(opts: {
         revoked: true,
       });
       if (session.metadata?.earlyReporter === "1") {
-        releaseEarlyReporterSlot({ deviceId, customerId });
+        await releaseEarlyReporterSlot({ deviceId, customerId });
       }
     } else {
-      recordTrialUse({
+      await recordTrialUse({
         customerId,
         email,
         fingerprint,
@@ -227,19 +227,19 @@ export async function fulfillCheckoutSession(opts: {
       });
       if (
         session.id &&
-        !checkoutAlreadyConsumed(session.id) &&
+        !(await checkoutAlreadyConsumed(session.id)) &&
         offeredTrial &&
         deviceId
       ) {
-        markTrialClaimed(deviceId);
+        await markTrialClaimed(deviceId);
       }
       if (
         session.id &&
-        !checkoutAlreadyConsumed(session.id) &&
+        !(await checkoutAlreadyConsumed(session.id)) &&
         session.metadata?.earlyReporter === "1" &&
         subscription.status === "trialing"
       ) {
-        const claimed = claimEarlyReporterSlot({ deviceId, customerId });
+        const claimed = await claimEarlyReporterSlot({ deviceId, customerId });
         if (!claimed.claimed) {
           const now = Math.floor(Date.now() / 1000);
           const seven = now + 7 * 24 * 60 * 60;
@@ -252,12 +252,12 @@ export async function fulfillCheckoutSession(opts: {
       }
     }
 
-    if (!trialRevoked && session.id && !checkoutAlreadyConsumed(session.id)) {
-      const pendingDays = consumePendingInviteDaysFor({
+    if (!trialRevoked && session.id && !(await checkoutAlreadyConsumed(session.id))) {
+      const pendingDays = await consumePendingInviteDaysFor({
         deviceId,
         customerId,
       });
-      markCheckoutConsumed(session.id, customerId);
+      await markCheckoutConsumed(session.id, customerId);
       const checkoutTrialDays = Number(session.metadata?.trialDays || "0");
       if (pendingDays > 0 && checkoutTrialDays <= 0) {
         try {
@@ -277,7 +277,7 @@ export async function fulfillCheckoutSession(opts: {
     status = "active";
   }
 
-  upsertSubscriber({
+  await upsertSubscriber({
     customerId,
     email,
     subscriptionId,
@@ -328,23 +328,23 @@ export async function fulfillSubscriptionCreated(
     customerId
   );
   const offeredTrial = expanded.status === "trialing";
+  const priorFingerprint = await fingerprintTrialRecord(fingerprint);
+  const priorEmail = await emailTrialRecord(email);
   const priorRevoked = Boolean(
-    fingerprintTrialRecord(fingerprint)?.customerId === customerId &&
-      fingerprintTrialRecord(fingerprint)?.revoked
+    priorFingerprint?.customerId === customerId && priorFingerprint.revoked
   ) || Boolean(
-    emailTrialRecord(email)?.customerId === customerId &&
-      emailTrialRecord(email)?.revoked
+    priorEmail?.customerId === customerId && priorEmail.revoked
   );
   if (!offeredTrial) {
     if ((fingerprint || email) && !priorRevoked) {
-      recordTrialUse({
+      await recordTrialUse({
         customerId,
         email,
         fingerprint,
         subscriptionId: expanded.id,
       });
     }
-    upsertSubscriber({
+    await upsertSubscriber({
       customerId,
       email,
       subscriptionId: expanded.id,
@@ -357,12 +357,12 @@ export async function fulfillSubscriptionCreated(
 
   const repeat =
     priorRevoked ||
-    fingerprintAlreadyUsedTrial(fingerprint, customerId) ||
-    emailAlreadyUsedTrial(email, customerId);
+    (await fingerprintAlreadyUsedTrial(fingerprint, customerId)) ||
+    (await emailAlreadyUsedTrial(email, customerId));
   let next = expanded;
   if (repeat) {
     next = await revokeRepeatTrial(stripe, expanded);
-    recordTrialUse({
+    await recordTrialUse({
       customerId,
       email,
       fingerprint,
@@ -370,14 +370,14 @@ export async function fulfillSubscriptionCreated(
       revoked: true,
     });
   } else if (fingerprint) {
-    recordTrialUse({
+    await recordTrialUse({
       customerId,
       email,
       fingerprint,
       subscriptionId: expanded.id,
     });
   } else if (email) {
-    recordTrialUse({
+    await recordTrialUse({
       customerId,
       email,
       fingerprint,
@@ -385,7 +385,7 @@ export async function fulfillSubscriptionCreated(
     });
   }
 
-  upsertSubscriber({
+  await upsertSubscriber({
     customerId,
     email,
     subscriptionId: next.id,

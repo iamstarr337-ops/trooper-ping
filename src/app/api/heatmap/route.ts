@@ -32,14 +32,14 @@ export async function GET(req: NextRequest) {
 
   const tz = searchParams.get("tz") || undefined;
   const { deviceId, minted } = resolveDeviceId();
-  ensureGrowthUser(deviceId);
-  const access = getSessionFromCookies();
-  const grantExpiresAt = activeGrantExpiresAt({
+  await ensureGrowthUser(deviceId);
+  const access = await getSessionFromCookies();
+  const grantExpiresAt = await activeGrantExpiresAt({
     deviceId,
     customerId: access.session?.customerId,
   });
   const subscribed = access.stripeSubscribed || Boolean(grantExpiresAt);
-  const payload = buildHeatmap({
+  const payload = await buildHeatmap({
     filter: filterRaw,
     subscribed,
     timeZone: tz || undefined,

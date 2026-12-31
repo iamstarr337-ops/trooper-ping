@@ -25,6 +25,8 @@ services:
         sync: false
       - key: MAPBOX_MONTHLY_CAP
         value: "95000"
+      - key: DATABASE_URL
+        sync: false
       - key: TWILIO_ACCOUNT_SID
         sync: false
       - key: TWILIO_AUTH_TOKEN

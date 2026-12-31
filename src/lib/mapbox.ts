@@ -18,8 +18,8 @@ export function mapboxConfigured(): boolean {
 }
 
 /** Token present and this UTC month is still under the hard request cap. */
-export function mapboxReady(): boolean {
-  return mapboxConfigured() && mapboxQuotaAvailable();
+export async function mapboxReady(): Promise<boolean> {
+  return mapboxConfigured() && (await mapboxQuotaAvailable());
 }
 
 export class MapboxRequestError extends Error {
@@ -43,7 +43,7 @@ export async function fetchMapboxJson<T>(
   if (!token) {
     throw new MapboxRequestError(0, "mapbox_unconfigured");
   }
-  if (!consumeMapboxQuota()) {
+  if (!(await consumeMapboxQuota())) {
     throw new MapboxRequestError(0, "mapbox_cap");
   }
 

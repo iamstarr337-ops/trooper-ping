@@ -74,7 +74,7 @@ export async function POST(req: NextRequest) {
         const customerId =
           typeof sub.customer === "string" ? sub.customer : sub.customer?.id;
         if (!customerId) break;
-        upsertSubscriber({
+        await upsertSubscriber({
           customerId,
           subscriptionId: sub.id,
           status: sub.status as SubStatus,
@@ -88,8 +88,8 @@ export async function POST(req: NextRequest) {
         const customerId =
           typeof sub.customer === "string" ? sub.customer : sub.customer?.id;
         if (!customerId) break;
-        markCanceled(customerId);
-        upsertSubscriber({
+        await markCanceled(customerId);
+        await upsertSubscriber({
           customerId,
           subscriptionId: sub.id,
           status: "canceled",

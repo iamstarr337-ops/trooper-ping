@@ -96,24 +96,24 @@ function snap(value: number, grid: number): number {
   return Math.round(value / grid) * grid;
 }
 
-function collectReports(): HistoryPing[] {
-  const history = getPingHistory();
-  const live = getActivePings().map(livePingToHistory);
+async function collectReports(): Promise<HistoryPing[]> {
+  const history = await getPingHistory();
+  const live = (await getActivePings()).map(livePingToHistory);
   return [...history, ...live];
 }
 
-export function buildHeatmap(options: {
+export async function buildHeatmap(options: {
   filter: HeatmapFilter;
   subscribed: boolean;
   timeZone?: string;
   now?: Date;
-}): HeatmapPayload {
+}): Promise<HeatmapPayload> {
   const timeZone =
     options.timeZone && options.timeZone.length < 80
       ? options.timeZone
       : "America/Chicago";
   const now = options.now ?? new Date();
-  const reports = collectReports().filter((row) =>
+  const reports = (await collectReports()).filter((row) =>
     matchesHeatmapFilter(row.createdAt, options.filter, now, timeZone)
   );
 

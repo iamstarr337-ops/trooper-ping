@@ -30,7 +30,7 @@ export async function GET(req: NextRequest) {
     );
   }
 
-  const stats = getPublicStats(lat, lng);
+  const stats = await getPublicStats(lat, lng);
   const maxAge = Math.round(STATS_CACHE_MS / 1000);
   return NextResponse.json(stats, {
     headers: {

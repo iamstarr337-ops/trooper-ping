@@ -155,7 +155,7 @@ async function fetchMapboxRoutes(
   toLat: number,
   toLng: number
 ): Promise<NavRoutePayload | null> {
-  if (!mapboxReady()) return null;
+  if (!(await mapboxReady())) return null;
   try {
     const payload = await fetchMapboxJson<OsrmRouteResponse>(
       mapboxDirectionsPath(fromLng, fromLat, toLng, toLat),

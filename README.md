@@ -25,7 +25,7 @@ Mobile-first map (MapLibre). Routing uses Mapbox live traffic when `MAPBOX_ACCES
 
 - Next.js 14 App Router + TypeScript + Tailwind
 - Stripe (`stripe` npm) for Checkout + Billing Portal
-- JSON file stores: `data/pings.json`, `data/subscribers.json`, `data/growth.json`
+- Postgres stores (`DATABASE_URL`) for pings, subscribers, growth, trust, heatmap history, presence, trials, phone claims, and Mapbox quota
 - httpOnly signed session cookie after successful Checkout
 
 ### API
@@ -69,6 +69,7 @@ SESSION_SECRET=long-random-string
 MAPBOX_ACCESS_TOKEN=          # server-only; never NEXT_PUBLIC_
 MAPBOX_MONTHLY_CAP=95000      # hard UTC-month cap for Directions + Geocoding
 MAPILLARY_ACCESS_TOKEN=       # optional; street-level photos + coverage tiles
+DATABASE_URL=                 # Postgres; Neon pooled URL in production
 TWILIO_ACCOUNT_SID=           # optional; phone-verified invite rewards
 TWILIO_AUTH_TOKEN=
 TWILIO_VERIFY_SERVICE_SID=
@@ -146,14 +147,17 @@ Open [http://localhost:3000](http://localhost:3000).
 
 ## Data
 
-- Pings: `data/pings.json` (delete to re-seed Austin demo)
-- Ping history (anonymized heatmap): `data/ping-history.json`
-- Reporter trust: `data/trust.json`
-- Subscribers: `data/subscribers.json` (keyed by Stripe customer id / email)
-- Growth / complimentary Pro: `data/growth.json` (device users, invite codes, time-limited grants)
-- Trial abuse records: `data/trials.json` (card fingerprints + emails that already used a trial)
-- Phone invite claims: `data/phones.json` (salted phone hashes, one invite count per number)
-- Presence heartbeats: `data/presence.json` (device id + coarse location, pruned after 15 min)
+Persistent app data lives in Postgres (`DATABASE_URL`):
+
+- Pings, ping history (anonymized heatmap), reporter trust
+- Subscribers (Stripe customer id / email)
+- Growth / leftover complimentary Pro (device users, invite codes, time-limited grants)
+- Trial abuse records (card fingerprints + emails that already used a trial)
+- Phone invite claims (salted phone hashes, one invite count per number)
+- Presence heartbeats (device id + coarse location, pruned after 15 min)
+- Mapbox monthly usage
+
+On boot, if legacy JSON files are still on disk, they are imported and verified before the server accepts traffic. See [docs/NEON_CUTOVER.md](docs/NEON_CUTOVER.md). After cutover the Render disk is unused.
 
 ## Trials, invites, and required settings
 
@@ -168,6 +172,7 @@ Lite stays free with no login. New Pro access is a Stripe Checkout trial: a card
 | `STRIPE_WEBHOOK_SECRET` | yes for webhook sync | Signing secret for `/api/stripe/webhook` |
 | `NEXT_PUBLIC_APP_URL` | yes | Checkout success/cancel URLs |
 | `SESSION_SECRET` | yes | Signed session cookie; also salts phone hashes if `PHONE_HASH_SALT` is unset |
+| `DATABASE_URL` | yes at runtime | Neon pooled Postgres URL |
 | `PHONE_HASH_SALT` | optional | Dedicated salt for stored phone hashes |
 | `TWILIO_ACCOUNT_SID` | optional | Enables SMS phone verification |
 | `TWILIO_AUTH_TOKEN` | optional | Twilio auth |
@@ -184,7 +189,7 @@ If any Twilio Verify key is missing, the phone step is hidden and invite rewards
 
 Enable the Customer Portal under Settings → Billing → Customer portal so trial users can cancel anytime.
 
-Do **not** commit real Stripe secrets or `.env.local`.
+Do **not** commit real Stripe secrets, `DATABASE_URL`, or `.env.local`.
 
 ## Future: App Store / Capacitor
 
@@ -192,8 +197,8 @@ This web MVP can be wrapped for iOS/Android later with [Capacitor](https://capac
 
 ## Deploy notes
 
-- Single-instance friendly (in-memory rate limits + local JSON files).
-- For multi-instance / serverless, swap stores for a shared DB and use Redis/KV for rate limits + session.
+- Persistent stores are in Postgres. Rate limits remain in-memory per instance.
+- Use a Neon **pooled** `DATABASE_URL`. Do not add a database health-check poll.
 - Repo: https://github.com/iamstarr337-ops/trooper-ping
 
 ## Disclaimer
@@ -217,8 +222,9 @@ User-generated content. Obey laws. No unsafe driving. Not affiliated with any LE
    - `MAPBOX_ACCESS_TOKEN` (optional, server-only; enables live traffic + Geocoding v6)
    - `MAPBOX_MONTHLY_CAP` (optional, default `95000`)
    - `MAPILLARY_ACCESS_TOKEN` (optional, server-only; enables street-level photos and coverage tiles)
+   - `DATABASE_URL` (required at runtime; Neon pooled connection string)
    - `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_VERIFY_SERVICE_SID` (optional; enables phone-verified invite rewards)
    - `PHONE_HASH_SALT` (optional)
 7. Deploy. First load after idle may take ~1 minute (free tier sleep).
 
-Note: Free web disks are ephemeral — `data/pings.json` can reset when the service restarts. Fine for demo; use a DB later for production.
+Cutover from the Render disk is documented in [docs/NEON_CUTOVER.md](docs/NEON_CUTOVER.md). Keep the disk mounted for the first deploy so existing JSON can be imported. Do not commit `DATABASE_URL`.

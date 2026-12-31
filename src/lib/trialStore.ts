@@ -1,11 +1,9 @@
 /**
  * Server-side trial abuse records: card fingerprints and emails that already
- * received a Pro trial. Persistence is isolated here for a later Postgres swap.
+ * received a Pro trial.
  */
 
-import { readJsonFile, writeJsonFile } from "./jsonStore";
-
-const FILE = "trials.json";
+import { readDoc, withDocLock } from "./appStore";
 
 export interface TrialUseRecord {
   customerId: string;
@@ -23,7 +21,7 @@ interface TrialFile {
   consumedCheckouts: Record<string, string>;
 }
 
-function emptyFile(): TrialFile {
+export function emptyTrialFile(): TrialFile {
   return {
     fingerprints: {},
     emails: {},
@@ -38,122 +36,133 @@ function normalizeEmail(email: string | null | undefined): string | null {
   return trimmed.includes("@") ? trimmed : null;
 }
 
-function read(): TrialFile {
-  const raw = readJsonFile<Partial<TrialFile>>(FILE, emptyFile());
+function parseTrialFile(raw: unknown): TrialFile {
+  const parsed = raw && typeof raw === "object" ? (raw as Partial<TrialFile>) : {};
   return {
     fingerprints:
-      raw.fingerprints && typeof raw.fingerprints === "object"
-        ? raw.fingerprints
+      parsed.fingerprints && typeof parsed.fingerprints === "object"
+        ? parsed.fingerprints
         : {},
-    emails: raw.emails && typeof raw.emails === "object" ? raw.emails : {},
+    emails: parsed.emails && typeof parsed.emails === "object" ? parsed.emails : {},
     processedSubscriptions:
-      raw.processedSubscriptions && typeof raw.processedSubscriptions === "object"
-        ? raw.processedSubscriptions
+      parsed.processedSubscriptions && typeof parsed.processedSubscriptions === "object"
+        ? parsed.processedSubscriptions
         : {},
     consumedCheckouts:
-      raw.consumedCheckouts && typeof raw.consumedCheckouts === "object"
-        ? raw.consumedCheckouts
+      parsed.consumedCheckouts && typeof parsed.consumedCheckouts === "object"
+        ? parsed.consumedCheckouts
         : {},
   };
 }
 
-function write(data: TrialFile): void {
-  writeJsonFile(FILE, data);
+async function read(): Promise<TrialFile> {
+  return parseTrialFile(await readDoc("trials"));
 }
 
-export function fingerprintTrialRecord(
+export async function fingerprintTrialRecord(
   fingerprint: string | null | undefined
-): TrialUseRecord | null {
+): Promise<TrialUseRecord | null> {
   if (!fingerprint) return null;
-  return read().fingerprints[fingerprint] || null;
+  return (await read()).fingerprints[fingerprint] || null;
 }
 
-export function emailTrialRecord(
+export async function emailTrialRecord(
   email: string | null | undefined
-): TrialUseRecord | null {
+): Promise<TrialUseRecord | null> {
   const key = normalizeEmail(email);
   if (!key) return null;
-  return read().emails[key] || null;
+  return (await read()).emails[key] || null;
 }
 
-export function fingerprintAlreadyUsedTrial(
+export async function fingerprintAlreadyUsedTrial(
   fingerprint: string | null | undefined,
   customerId?: string | null
-): boolean {
-  const rec = fingerprintTrialRecord(fingerprint);
+): Promise<boolean> {
+  const rec = await fingerprintTrialRecord(fingerprint);
   if (!rec) return false;
   if (customerId && rec.customerId === customerId) return false;
   return true;
 }
 
-export function emailAlreadyUsedTrial(
+export async function emailAlreadyUsedTrial(
   email: string | null | undefined,
   customerId?: string | null
-): boolean {
-  const rec = emailTrialRecord(email);
+): Promise<boolean> {
+  const rec = await emailTrialRecord(email);
   if (!rec) return false;
   if (customerId && rec.customerId === customerId) return false;
   return true;
 }
 
-export function subscriptionAlreadyProcessed(subscriptionId: string): boolean {
+export async function subscriptionAlreadyProcessed(
+  subscriptionId: string
+): Promise<boolean> {
   if (!subscriptionId) return false;
-  return Boolean(read().processedSubscriptions[subscriptionId]);
+  return Boolean((await read()).processedSubscriptions[subscriptionId]);
 }
 
-export function markSubscriptionProcessed(
+export async function markSubscriptionProcessed(
   subscriptionId: string,
   customerId: string
-): void {
+): Promise<void> {
   if (!subscriptionId) return;
-  const data = read();
-  data.processedSubscriptions[subscriptionId] = customerId;
-  write(data);
+  await withDocLock("trials", (current) => {
+    const data = parseTrialFile(current);
+    data.processedSubscriptions[subscriptionId] = customerId;
+    return { next: data, result: undefined };
+  });
 }
 
-export function checkoutAlreadyConsumed(sessionId: string): boolean {
+export async function checkoutAlreadyConsumed(sessionId: string): Promise<boolean> {
   if (!sessionId) return false;
-  return Boolean(read().consumedCheckouts[sessionId]);
+  return Boolean((await read()).consumedCheckouts[sessionId]);
 }
 
-export function markCheckoutConsumed(sessionId: string, customerId: string): void {
+export async function markCheckoutConsumed(
+  sessionId: string,
+  customerId: string
+): Promise<void> {
   if (!sessionId) return;
-  const data = read();
-  data.consumedCheckouts[sessionId] = customerId;
-  write(data);
+  await withDocLock("trials", (current) => {
+    const data = parseTrialFile(current);
+    data.consumedCheckouts[sessionId] = customerId;
+    return { next: data, result: undefined };
+  });
 }
 
-export function recordTrialUse(input: {
+export async function recordTrialUse(input: {
   customerId: string;
   email?: string | null;
   fingerprint?: string | null;
   subscriptionId?: string | null;
   revoked?: boolean;
-}): void {
-  const data = read();
-  const record: TrialUseRecord = {
-    customerId: input.customerId,
-    email: normalizeEmail(input.email) || undefined,
-    subscriptionId: input.subscriptionId || undefined,
-    fingerprint: input.fingerprint || undefined,
-    usedAt: new Date().toISOString(),
-    revoked: input.revoked === true ? true : undefined,
-  };
-  if (input.fingerprint) {
-    const existing = data.fingerprints[input.fingerprint];
-    if (!existing || existing.customerId === input.customerId) {
-      data.fingerprints[input.fingerprint] = record;
+}): Promise<void> {
+  await withDocLock("trials", (current) => {
+    const data = parseTrialFile(current);
+    const record: TrialUseRecord = {
+      customerId: input.customerId,
+      email: normalizeEmail(input.email) || undefined,
+      subscriptionId: input.subscriptionId || undefined,
+      fingerprint: input.fingerprint || undefined,
+      usedAt: new Date().toISOString(),
+      revoked: input.revoked === true ? true : undefined,
+    };
+    if (input.fingerprint) {
+      const existing = data.fingerprints[input.fingerprint];
+      if (!existing || existing.customerId === input.customerId) {
+        data.fingerprints[input.fingerprint] = record;
+      }
     }
-  }
-  const email = normalizeEmail(input.email);
-  if (email) {
-    const existing = data.emails[email];
-    if (!existing || existing.customerId === input.customerId) {
-      data.emails[email] = record;
+    const email = normalizeEmail(input.email);
+    if (email) {
+      const existing = data.emails[email];
+      if (!existing || existing.customerId === input.customerId) {
+        data.emails[email] = record;
+      }
     }
-  }
-  if (input.subscriptionId) {
-    data.processedSubscriptions[input.subscriptionId] = input.customerId;
-  }
-  write(data);
+    if (input.subscriptionId) {
+      data.processedSubscriptions[input.subscriptionId] = input.customerId;
+    }
+    return { next: data, result: undefined };
+  });
 }

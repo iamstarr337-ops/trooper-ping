@@ -47,10 +47,10 @@ export async function POST(req: NextRequest) {
   }
 
   const { deviceId, minted } = resolveDeviceId();
-  ensureGrowthUser(deviceId);
+  await ensureGrowthUser(deviceId);
   const phoneHash = hashPhone(phone);
 
-  if (phoneHashAlreadyUsed(phoneHash, deviceId)) {
+  if (await phoneHashAlreadyUsed(phoneHash, deviceId)) {
     const res = NextResponse.json(
       {
         error: "phone_already_used",
@@ -80,7 +80,7 @@ export async function POST(req: NextRequest) {
     return res;
   }
 
-  const claimed = claimPhoneHash(phoneHash, deviceId);
+  const claimed = await claimPhoneHash(phoneHash, deviceId);
   if (!claimed.ok) {
     const res = NextResponse.json(
       {
@@ -93,7 +93,7 @@ export async function POST(req: NextRequest) {
     return res;
   }
 
-  markPhoneVerified(deviceId, phoneHash);
+  await markPhoneVerified(deviceId, phoneHash);
   const reward = await settleInviteReward(deviceId);
 
   const res = NextResponse.json({

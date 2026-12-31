@@ -31,7 +31,7 @@ export async function POST(req: NextRequest) {
 
   const ref = (body as { ref?: unknown } | null)?.ref;
   const { deviceId, minted } = resolveDeviceId();
-  const result = persistReferrer(deviceId, ref);
+  const result = await persistReferrer(deviceId, ref);
 
   const res = NextResponse.json({
     ok: result.ok,

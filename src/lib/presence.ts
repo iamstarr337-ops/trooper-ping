@@ -3,12 +3,8 @@
  * Stores device id + ~1 km location only. No PII.
  */
 
-import fs from "fs";
-import path from "path";
 import { distanceKm, isValidLatLng } from "./geo";
-
-const DATA_DIR = path.join(process.cwd(), "data");
-const DATA_FILE = path.join(DATA_DIR, "presence.json");
+import { readDoc, withDocLock } from "./appStore";
 
 export const PRESENCE_ACTIVE_MS = 15 * 60 * 1000;
 export const PRESENCE_NEARBY_MILES = 25;
@@ -37,48 +33,29 @@ export function coarseLocation(
   return { lat: roundCoarseCoord(lat), lng: roundCoarseCoord(lng) };
 }
 
-function emptyFile(): PresenceFile {
+export function emptyPresenceFile(): PresenceFile {
   return { devices: {} };
 }
 
-function readFile(): PresenceFile {
-  if (!fs.existsSync(DATA_DIR)) {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
-  }
-  if (!fs.existsSync(DATA_FILE)) {
-    const empty = emptyFile();
-    fs.writeFileSync(DATA_FILE, JSON.stringify(empty, null, 2), "utf8");
-    return empty;
-  }
-  try {
-    const parsed = JSON.parse(fs.readFileSync(DATA_FILE, "utf8")) as Partial<PresenceFile>;
-    const devices: Record<string, PresenceRecord> = {};
-    if (parsed.devices && typeof parsed.devices === "object") {
-      for (const [id, raw] of Object.entries(parsed.devices)) {
-        if (!id || !raw || typeof raw !== "object") continue;
-        const rec = raw as Partial<PresenceRecord>;
-        if (!isValidLatLng(Number(rec.lat), Number(rec.lng))) continue;
-        if (typeof rec.at !== "string" || !Number.isFinite(Date.parse(rec.at))) {
-          continue;
-        }
-        devices[id] = {
-          lat: roundCoarseCoord(Number(rec.lat)),
-          lng: roundCoarseCoord(Number(rec.lng)),
-          at: rec.at,
-        };
+function parsePresence(raw: unknown): PresenceFile {
+  const devices: Record<string, PresenceRecord> = {};
+  const parsed = raw && typeof raw === "object" ? (raw as Partial<PresenceFile>) : {};
+  if (parsed.devices && typeof parsed.devices === "object") {
+    for (const [id, recRaw] of Object.entries(parsed.devices)) {
+      if (!id || !recRaw || typeof recRaw !== "object") continue;
+      const rec = recRaw as Partial<PresenceRecord>;
+      if (!isValidLatLng(Number(rec.lat), Number(rec.lng))) continue;
+      if (typeof rec.at !== "string" || !Number.isFinite(Date.parse(rec.at))) {
+        continue;
       }
+      devices[id] = {
+        lat: roundCoarseCoord(Number(rec.lat)),
+        lng: roundCoarseCoord(Number(rec.lng)),
+        at: rec.at,
+      };
     }
-    return { devices };
-  } catch {
-    return emptyFile();
   }
-}
-
-function writeFile(data: PresenceFile): void {
-  if (!fs.existsSync(DATA_DIR)) {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
-  }
-  fs.writeFileSync(DATA_FILE, JSON.stringify(data, null, 2), "utf8");
+  return { devices };
 }
 
 function pruneDevices(
@@ -98,35 +75,42 @@ function pruneDevices(
   return { devices: kept, changed };
 }
 
-export function recordPresence(
+export async function recordPresence(
   deviceId: string,
   lat: number,
   lng: number,
   now = Date.now()
-): PresenceRecord | null {
+): Promise<PresenceRecord | null> {
   if (!deviceId) return null;
   const coarse = coarseLocation(lat, lng);
   if (!coarse) return null;
-  const data = readFile();
-  const pruned = pruneDevices(data.devices, now);
-  const record: PresenceRecord = {
-    lat: coarse.lat,
-    lng: coarse.lng,
-    at: new Date(now).toISOString(),
-  };
-  pruned.devices[deviceId] = record;
-  writeFile({ devices: pruned.devices });
-  return record;
+  return withDocLock("presence", (current) => {
+    const data = parsePresence(current);
+    const pruned = pruneDevices(data.devices, now);
+    const record: PresenceRecord = {
+      lat: coarse.lat,
+      lng: coarse.lng,
+      at: new Date(now).toISOString(),
+    };
+    pruned.devices[deviceId] = record;
+    return { next: { devices: pruned.devices }, result: record };
+  });
 }
 
-export function countActiveNearby(
+export async function countActiveNearby(
   lat: number,
   lng: number,
   now = Date.now()
-): number {
-  const data = readFile();
+): Promise<number> {
+  const data = parsePresence(await readDoc("presence"));
   const pruned = pruneDevices(data.devices, now);
-  if (pruned.changed) writeFile({ devices: pruned.devices });
+  if (pruned.changed) {
+    await withDocLock("presence", (current) => {
+      const latest = parsePresence(current);
+      const next = pruneDevices(latest.devices, now);
+      return { next: { devices: next.devices }, result: undefined };
+    });
+  }
   let count = 0;
   for (const rec of Object.values(pruned.devices)) {
     if (distanceKm(lat, lng, rec.lat, rec.lng) <= PRESENCE_NEARBY_KM) {

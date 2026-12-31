@@ -1,14 +1,10 @@
-import fs from "fs";
-import path from "path";
 import {
   TRUST_NEUTRAL,
   clampTrust,
   trustTierFromScore,
   type TrustTier,
 } from "./trustPolicy";
-
-const DATA_DIR = path.join(process.cwd(), "data");
-const DATA_FILE = path.join(DATA_DIR, "trust.json");
+import { readDoc, withDocLock } from "./appStore";
 
 export interface ReporterTrust {
   reporterId: string;
@@ -21,28 +17,13 @@ export interface ReporterTrust {
   updatedAt: string;
 }
 
-function ensureFile(): Record<string, ReporterTrust> {
-  if (!fs.existsSync(DATA_DIR)) {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
-  }
-  if (!fs.existsSync(DATA_FILE)) {
-    fs.writeFileSync(DATA_FILE, "{}", "utf8");
-    return {};
-  }
-  try {
-    const raw = fs.readFileSync(DATA_FILE, "utf8");
-    const parsed = JSON.parse(raw) as Record<string, ReporterTrust>;
-    return parsed && typeof parsed === "object" ? parsed : {};
-  } catch {
-    return {};
-  }
+export function emptyTrustFile(): Record<string, ReporterTrust> {
+  return {};
 }
 
-function writeAll(map: Record<string, ReporterTrust>): void {
-  if (!fs.existsSync(DATA_DIR)) {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
-  }
-  fs.writeFileSync(DATA_FILE, JSON.stringify(map, null, 2), "utf8");
+function parseMap(raw: unknown): Record<string, ReporterTrust> {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  return raw as Record<string, ReporterTrust>;
 }
 
 function blank(reporterId: string): ReporterTrust {
@@ -76,47 +57,48 @@ function normalize(raw: Partial<ReporterTrust> | undefined, reporterId: string):
   };
 }
 
-export function getReporterTrust(reporterId: string): ReporterTrust {
+export async function getReporterTrust(reporterId: string): Promise<ReporterTrust> {
   if (!reporterId) return blank("unknown");
-  const map = ensureFile();
+  const map = parseMap(await readDoc("trust"));
   return normalize(map[reporterId], reporterId);
 }
 
-export function getReporterTier(reporterId: string | undefined): TrustTier {
+export async function getReporterTier(reporterId: string | undefined): Promise<TrustTier> {
   if (!reporterId) return "neutral";
-  return trustTierFromScore(getReporterTrust(reporterId).score);
+  return trustTierFromScore((await getReporterTrust(reporterId)).score);
 }
 
-export function isTrustedReporter(reporterId: string | undefined): boolean {
-  return getReporterTier(reporterId) === "high";
+export async function isTrustedReporter(reporterId: string | undefined): Promise<boolean> {
+  return (await getReporterTier(reporterId)) === "high";
 }
 
-function mutate(
+async function mutate(
   reporterId: string,
   update: (current: ReporterTrust) => ReporterTrust
-): ReporterTrust {
+): Promise<ReporterTrust> {
   if (!reporterId) return blank("unknown");
-  const map = ensureFile();
-  const next = update(normalize(map[reporterId], reporterId));
-  next.score = clampTrust(next.score);
-  next.updatedAt = new Date().toISOString();
-  map[reporterId] = next;
-  writeAll(map);
-  return next;
+  return withDocLock("trust", (current) => {
+    const map = parseMap(current);
+    const next = update(normalize(map[reporterId], reporterId));
+    next.score = clampTrust(next.score);
+    next.updatedAt = new Date().toISOString();
+    map[reporterId] = next;
+    return { next: map, result: next };
+  });
 }
 
-export function recordReporterPing(reporterId: string): ReporterTrust {
+export async function recordReporterPing(reporterId: string): Promise<ReporterTrust> {
   return mutate(reporterId, (current) => ({
     ...current,
     reports: current.reports + 1,
   }));
 }
 
-export function applyTrustDelta(
+export async function applyTrustDelta(
   reporterId: string | undefined,
   delta: number,
   field?: "confirms" | "gone" | "unconfirmed" | "flags"
-): ReporterTrust | null {
+): Promise<ReporterTrust | null> {
   if (!reporterId) return null;
   return mutate(reporterId, (current) => ({
     ...current,

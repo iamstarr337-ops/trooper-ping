@@ -103,7 +103,7 @@ export interface AccessState {
 }
 
 /** Read Stripe session + device grant; Pro if either is active. */
-export function getSessionFromCookies(): AccessState {
+export async function getSessionFromCookies(): Promise<AccessState> {
   const jar = cookies();
   const token = jar.get(SESSION_COOKIE)?.value;
   const verified = verifySession(token);
@@ -112,7 +112,7 @@ export function getSessionFromCookies(): AccessState {
   let session: SessionPayload | null = null;
   let stripeSubscribed = false;
   if (verified) {
-    const stored = getByCustomerId(verified.customerId);
+    const stored = await getByCustomerId(verified.customerId);
     const status = (stored?.status || verified.status) as SubStatus;
     stripeSubscribed = isActiveStatus(status);
     session = {
@@ -122,7 +122,7 @@ export function getSessionFromCookies(): AccessState {
     };
   }
 
-  const grantExpiresAt = activeGrantExpiresAt({
+  const grantExpiresAt = await activeGrantExpiresAt({
     deviceId,
     customerId: session?.customerId,
   });
@@ -139,14 +139,14 @@ export function getSessionFromCookies(): AccessState {
   };
 }
 
-export function requireSubscribed(): {
+export async function requireSubscribed(): Promise<{
   ok: true;
   customerId: string;
 } | {
   ok: false;
   response: NextResponse;
-} {
-  const access = getSessionFromCookies();
+}> {
+  const access = await getSessionFromCookies();
   if (!access.subscribed || !access.actorId) {
     return {
       ok: false,

@@ -31,7 +31,7 @@ async function applyToStripeCustomer(
 ): Promise<"trial_extended" | "credit" | null> {
   if (!stripeConfigured() || days <= 0) return null;
   const stripe = getStripe();
-  const stored = getByCustomerId(customerId);
+  const stored = await getByCustomerId(customerId);
   let subscriptionId = stored?.subscriptionId;
   if (!subscriptionId) {
     const listed = await stripe.subscriptions.list({
@@ -70,9 +70,9 @@ async function applyToStripeCustomer(
 export async function settleInviteReward(
   inviteeDeviceId: string
 ): Promise<InviteRewardResult> {
-  const ready = inviteeReadyForReward(inviteeDeviceId);
+  const ready = await inviteeReadyForReward(inviteeDeviceId);
   if (!ready.ready || !ready.inviterId) {
-    const user = getGrowthUser(inviteeDeviceId);
+    const user = await getGrowthUser(inviteeDeviceId);
     return {
       granted: false,
       queued: Boolean(user?.inviteRewardPending),
@@ -90,16 +90,16 @@ export async function settleInviteReward(
     };
   }
 
-  const inviter = getGrowthUser(ready.inviterId);
+  const inviter = await getGrowthUser(ready.inviterId);
   if (!inviter) {
     return { granted: false, queued: false, pendingDays: 0, applied: "none" };
   }
 
   const days = Math.min(
     INVITE_REWARD_DAYS,
-    inviteRewardDaysRemaining(inviter.deviceId)
+    await inviteRewardDaysRemaining(inviter.deviceId)
   );
-  markInviteRewardSettled(inviteeDeviceId);
+  await markInviteRewardSettled(inviteeDeviceId);
   if (days <= 0) {
     return { granted: false, queued: false, pendingDays: 0, applied: "none" };
   }
@@ -108,7 +108,7 @@ export async function settleInviteReward(
     try {
       const applied = await applyToStripeCustomer(inviter.customerId, days);
       if (applied) {
-        recordInviteRewardGrant(inviter.deviceId, inviteeDeviceId, days);
+        await recordInviteRewardGrant(inviter.deviceId, inviteeDeviceId, days);
         return {
           granted: true,
           queued: false,
@@ -121,7 +121,7 @@ export async function settleInviteReward(
     }
   }
 
-  const pendingDays = addPendingInviteDays(inviter.deviceId, days);
+  const pendingDays = await addPendingInviteDays(inviter.deviceId, days);
   return {
     granted: pendingDays > 0,
     queued: false,
