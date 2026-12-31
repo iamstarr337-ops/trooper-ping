@@ -23,37 +23,59 @@ function formatWhen(iso: string | null): string {
   return new Date(ms).toLocaleDateString();
 }
 
+function HeadlineList({
+  headlines,
+}: {
+  headlines: LocalNewsPlace["headlines"];
+}) {
+  return (
+    <ul className="mt-1.5 space-y-2">
+      {headlines.map((item) => (
+        <li key={item.link}>
+          <a
+            href={item.link}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="block rounded-2xl bg-white/5 px-3 py-2.5 hover:bg-white/10"
+          >
+            <span className="block text-[14px] font-extrabold leading-snug text-white">
+              {item.title}
+            </span>
+            <span className="mt-1 block text-[11px] font-semibold text-zinc-400">
+              {item.source}
+              {item.publishedAt ? ` · ${formatWhen(item.publishedAt)}` : ""}
+            </span>
+          </a>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 function PlaceHeadlines({ place }: { place: LocalNewsPlace }) {
+  const sections =
+    place.sections && place.sections.length > 0
+      ? place.sections
+      : [
+          {
+            label: `${place.city}${place.state ? `, ${place.state}` : ""}`,
+            headlines: place.headlines,
+          },
+        ];
   return (
     <div className="mt-3">
-      <p className="text-[11px] font-bold uppercase tracking-wide text-zinc-400">
-        {place.city}
-        {place.state ? `, ${place.state}` : ""}
-      </p>
-      {place.headlines.length === 0 ? (
-        <p className="mt-2 text-sm text-zinc-400">No headlines right now.</p>
-      ) : (
-        <ul className="mt-1.5 space-y-2">
-          {place.headlines.map((item) => (
-            <li key={item.link}>
-              <a
-                href={item.link}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="block rounded-2xl bg-white/5 px-3 py-2.5 hover:bg-white/10"
-              >
-                <span className="block text-[14px] font-extrabold leading-snug text-white">
-                  {item.title}
-                </span>
-                <span className="mt-1 block text-[11px] font-semibold text-zinc-400">
-                  {item.source}
-                  {item.publishedAt ? ` · ${formatWhen(item.publishedAt)}` : ""}
-                </span>
-              </a>
-            </li>
-          ))}
-        </ul>
-      )}
+      {sections.map((section) => (
+        <div key={section.label} className="mt-3 first:mt-0">
+          <p className="text-[11px] font-bold uppercase tracking-wide text-zinc-400">
+            {section.label}
+          </p>
+          {section.headlines.length === 0 ? (
+            <p className="mt-2 text-sm text-zinc-400">No headlines right now.</p>
+          ) : (
+            <HeadlineList headlines={section.headlines} />
+          )}
+        </div>
+      ))}
     </div>
   );
 }

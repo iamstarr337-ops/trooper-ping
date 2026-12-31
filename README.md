@@ -52,7 +52,7 @@ Mobile-first map (MapLibre). Routing uses Mapbox live traffic when `MAPBOX_ACCES
 | `GET` | `/api/places/reverse?lat=&lng=` | Pin-drop road label. Mapbox reverse first, then Nominatim, then ArcGIS. |
 | `GET` | `/api/weather?lat=&lng=` | Free local weather from the US National Weather Service. Hourly temp/condition, next 6 hours, and active alerts. Cached ~2 km / 10 min. Outside US coverage: `{ available: false }`. |
 | `GET` | `/api/road-alerts?lat=&lng=&destLat=&destLng=&route=` | Nearby and route-corridor road incidents plus NWS severe weather. Cached ~5 min. Lite and Pro. |
-| `GET` | `/api/local-news?lat=&lng=&destLat=&destLng=` | Top 5 Google News RSS headlines for the current city and optional destination city. Headline, source, time, and link only. Obituaries, funeral notices, press releases, and job-listing spam are dropped, then the list is backfilled and deduped. Cached 16 min. |
+| `GET` | `/api/local-news?lat=&lng=&destLat=&destLng=` | Up to 5 Google News RSS headlines for the current area and optional destination. Falls back from city to county, a nearby city over ~50k within about 100 miles, the state, then national US news. Each section is labeled. Obituaries, funeral notices, press releases, and job-listing spam are dropped. Cached 16 min. |
 | `GET` | `/api/health` | Health check for `/api/road-alerts` and `/api/local-news`. Always probes Memphis `35.15,-90.05`. `ok` is true when those providers respond, even if there are 0 nearby alerts. |
 | `GET` | `/api/streetview?lat=&lng=` | Nearby Mapillary photos. `{ available, images }`. Missing token or no imagery: `{ available: false, images: [] }`. Token stays on the server. |
 | `GET` | `/api/map-config` | `{ mapillaryEnabled, mapillaryAccessToken }` for coverage tiles. Token is `null` when unset. |
@@ -162,7 +162,7 @@ Free public sources (no paid keys):
 - **Indiana / Kansas / Nebraska:** public 511 GraphQL event layers
 - **Work zones:** keyless WZDx feeds for FL, GA, MO, WA, IA, KY, WI, ID, MN, AZ, OK, MD, LA, DE, ND, SD, NJ, IN, KS, and New England Compass (ME/NH/VT)
 - **Weather:** existing NWS active alerts, filtered to the driver and route corridor
-- **News:** Google News RSS search by city, with obituaries, funeral homes, press releases, and job-listing spam removed
+- **News:** Google News RSS search by city, with county / nearby-city / state / national fallback so the card is not empty. Obituaries, funeral homes, press releases, and job-listing spam are removed. USPS ZIP city names such as Leuppx are cleaned to the town name (Leupp).
 
 IBI 511 incident APIs that need a free developer key (`GA_511_API_KEY`, `FL_511_API_KEY`, and the other `*_511_API_KEY` vars) stay off until the key is set. Add another state by appending to `ROAD_ALERT_PROVIDERS` in `src/lib/roadAlertProviders.ts`.
 
