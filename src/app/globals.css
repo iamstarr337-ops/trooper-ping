@@ -201,6 +201,35 @@ body {
   pointer-events: auto;
 }
 
+.tp-road-alert {
+  position: absolute;
+  z-index: 27;
+  left: max(12px, var(--tp-safe-left));
+  right: max(12px, var(--tp-safe-right));
+  top: var(--tp-below-wx, calc(var(--tp-safe-top) + 4.7rem));
+  max-width: 26rem;
+  pointer-events: none;
+}
+
+.tp-road-alert > * {
+  pointer-events: auto;
+}
+
+.tp-road-alert-inline {
+  padding: 8px 12px 0;
+}
+
+.tp-local-news {
+  bottom: 0;
+}
+
+@media (min-width: 640px) {
+  .tp-road-alert {
+    right: auto;
+    width: min(26rem, calc(100% - 5.5rem));
+  }
+}
+
 @media (min-width: 640px) {
   .tp-alert-card {
     right: auto;

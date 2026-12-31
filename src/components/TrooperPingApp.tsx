@@ -84,6 +84,11 @@ import PhoneVerifyCard from "./PhoneVerifyCard";
 import EarlyReporterBanner from "./EarlyReporterBanner";
 import WeatherWidget from "./WeatherWidget";
 import { useLocalWeather } from "@/hooks/useLocalWeather";
+import RoadAlertBanner from "./RoadAlertBanner";
+import LocalNewsCard, { LocalNewsButton } from "./LocalNewsCard";
+import { useRoadAlerts } from "@/hooks/useRoadAlerts";
+import { useLocalNews } from "@/hooks/useLocalNews";
+import { useStopped } from "@/hooks/useStopped";
 import {
   bannerWasDismissed,
   dismissBanner,
@@ -536,6 +541,31 @@ export default function TrooperPingApp() {
     limitMph: postedLimitMph,
     extraMuted: navLive ? !nav.voiceOn : false,
   });
+  const stopped = useStopped(speedMph);
+  const [newsOpen, setNewsOpen] = useState(false);
+  const newsAvailable = stopped && !pinDrop && !searchOpen && !layersOpen;
+  const localNews = useLocalNews({
+    enabled: newsAvailable && newsOpen,
+    origin: userPos || center,
+    destination:
+      nav.destination && nav.phase !== "idle"
+        ? { lat: nav.destination.lat, lng: nav.destination.lng }
+        : null,
+  });
+  const roadAlerts = useRoadAlerts({
+    enabled: Boolean(userPos) && !pinDrop,
+    origin: userPos,
+    destination:
+      nav.destination && (nav.phase === "navigating" || nav.phase === "preview")
+        ? { lat: nav.destination.lat, lng: nav.destination.lng }
+        : null,
+    route: nav.selectedRoute?.geometry.coordinates ?? null,
+    blocked: Boolean(proximity.banner) || newsOpen,
+  });
+
+  useEffect(() => {
+    if (!newsAvailable) setNewsOpen(false);
+  }, [newsAvailable]);
 
   const visibleCameras = useMemo(() => {
     if (cameraStateFilter === "all") return cameras;
@@ -1493,6 +1523,18 @@ export default function TrooperPingApp() {
         />
       )}
 
+      {navLive && newsAvailable && !navChromeOpen && !pinDrop && (
+        <div
+          className="pointer-events-none absolute left-3 z-20"
+          style={{
+            bottom: "calc(var(--tp-nav-chrome) + var(--tp-safe-bottom) + 10px)",
+            marginLeft: "var(--tp-safe-left)",
+          }}
+        >
+          <LocalNewsButton onClick={() => setNewsOpen(true)} />
+        </div>
+      )}
+
       {navLive && toast && (
         <div
           className="pointer-events-none absolute inset-x-0 z-40 flex justify-center px-4"
@@ -1548,7 +1590,25 @@ export default function TrooperPingApp() {
               />
             </div>
           )}
+          {roadAlerts.alert && !proximity.banner && (
+            <RoadAlertBanner
+              inline
+              alert={roadAlerts.alert}
+              voiceEnabled={roadAlerts.voiceEnabled}
+              onToggleVoice={roadAlerts.toggleVoice}
+              onDismiss={roadAlerts.dismiss}
+            />
+          )}
         </div>
+      )}
+
+      {roadAlerts.alert && !navLive && !proximity.banner && !pinDrop && (
+        <RoadAlertBanner
+          alert={roadAlerts.alert}
+          voiceEnabled={roadAlerts.voiceEnabled}
+          onToggleVoice={roadAlerts.toggleVoice}
+          onDismiss={roadAlerts.dismiss}
+        />
       )}
 
       {heatmapEnabled && heatmap.sparse && !pinDrop && !layersOpen && (
@@ -1630,14 +1690,8 @@ export default function TrooperPingApp() {
           </div>
 
           {!pinDrop && (
-            <button
-              type="button"
-              aria-label="Layers"
-              onClick={() => {
-                setSearchOpen(false);
-                setLayersOpen(true);
-              }}
-              className="tp-glass pointer-events-auto absolute left-3 z-20 flex items-center gap-1.5 rounded-full px-3 py-2 text-[12px] font-extrabold shadow-lg"
+            <div
+              className="pointer-events-none absolute left-3 z-20 flex flex-col items-start gap-2"
               style={{
                 bottom: navLive
                   ? "calc(var(--tp-nav-chrome) + var(--tp-safe-bottom) + 10px)"
@@ -1645,17 +1699,37 @@ export default function TrooperPingApp() {
                 marginLeft: "var(--tp-safe-left)",
               }}
             >
-              <Layers size={16} strokeWidth={2} aria-hidden />
-              Layers
-              {showCameras && visibleCameras.length > 0 && (
-                <span className="rounded-full bg-brand-teal px-1.5 text-[10px] font-black text-zinc-950">
-                  {visibleCameras.length > 99 ? "99+" : visibleCameras.length}
-                </span>
+              {newsAvailable && (
+                <LocalNewsButton onClick={() => setNewsOpen(true)} />
               )}
-            </button>
+              <button
+                type="button"
+                aria-label="Layers"
+                onClick={() => {
+                  setSearchOpen(false);
+                  setLayersOpen(true);
+                }}
+                className="tp-glass pointer-events-auto flex items-center gap-1.5 rounded-full px-3 py-2 text-[12px] font-extrabold shadow-lg"
+              >
+                <Layers size={16} strokeWidth={2} aria-hidden />
+                Layers
+                {showCameras && visibleCameras.length > 0 && (
+                  <span className="rounded-full bg-brand-teal px-1.5 text-[10px] font-black text-zinc-950">
+                    {visibleCameras.length > 99 ? "99+" : visibleCameras.length}
+                  </span>
+                )}
+              </button>
+            </div>
           )}
         </>
       )}
+
+      <LocalNewsCard
+        open={newsOpen && newsAvailable}
+        news={localNews.news}
+        loading={localNews.loading}
+        onClose={() => setNewsOpen(false)}
+      />
 
       {!pinDrop &&
         !navOpen &&

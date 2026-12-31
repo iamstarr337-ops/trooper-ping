@@ -4,7 +4,7 @@ Crowdsourced live highway **state-trooper / LEO** sightings for US drivers.
 
 Mobile-first map (MapLibre). Routing uses Mapbox live traffic when `MAPBOX_ACCESS_TOKEN` is set on the server, and falls back to public OSRM. Place search prefers Mapbox Geocoding v6, then ArcGIS → Nominatim → Photon. Optional 3D buildings and free AWS Terrain Tiles are available from the 2D/3D control. Street-level photos use Mapillary when `MAPILLARY_ACCESS_TOKEN` is set.
 
-**Lite (Free)** includes the full interactive map, live-traffic navigation and alternate routes, place search, recent destinations, compass, speedometer, posted speed limits with over-limit warnings, local weather, in-app live DOT cameras, dropping pings, and a nearby trooper count teaser. **TrooperPing Pro** — **$5.99/mo** — unlocks live trooper pin locations, exact nearby distances, automatic proximity alerts, and trooper-on-route warnings.
+**Lite (Free)** includes the full interactive map, live-traffic navigation and alternate routes, place search, recent destinations, compass, speedometer, posted speed limits with over-limit warnings, local weather, in-app live DOT cameras, route road alerts, a stopped-only local news card, dropping pings, and a nearby trooper count teaser. **TrooperPing Pro** — **$5.99/mo** — unlocks live trooper pin locations, exact nearby distances, automatic proximity alerts, and trooper-on-route warnings.
 
 ## Features (MVP)
 
@@ -51,6 +51,9 @@ Mobile-first map (MapLibre). Routing uses Mapbox live traffic when `MAPBOX_ACCES
 | `GET` | `/api/places/search?q=&lat=&lng=` | Place search: Mapbox Geocoding v6, then ArcGIS → Nominatim → Photon. `{ results: [...] }` |
 | `GET` | `/api/places/reverse?lat=&lng=` | Pin-drop road label. Mapbox reverse first, then Nominatim, then ArcGIS. |
 | `GET` | `/api/weather?lat=&lng=` | Free local weather from the US National Weather Service. Hourly temp/condition, next 6 hours, and active alerts. Cached ~2 km / 10 min. Outside US coverage: `{ available: false }`. |
+| `GET` | `/api/road-alerts?lat=&lng=&destLat=&destLng=&route=` | Nearby and route-corridor road incidents plus NWS severe weather. Cached ~5 min. Lite and Pro. |
+| `GET` | `/api/local-news?lat=&lng=&destLat=&destLng=` | Top 5 Google News RSS headlines for the current city and optional destination city. Headline, source, time, and link only. Cached 16 min. |
+| `GET` | `/api/health?lat=&lng=` | Health check for `/api/road-alerts` and `/api/local-news`. Pass Memphis `35.15,-90.05` to probe live data. |
 | `GET` | `/api/streetview?lat=&lng=` | Nearby Mapillary photos. `{ available, images }`. Missing token or no imagery: `{ available: false, images: [] }`. Token stays on the server. |
 | `GET` | `/api/map-config` | `{ mapillaryEnabled, mapillaryAccessToken }` for coverage tiles. Token is `null` when unset. |
 | `POST` | `/api/billing-portal` | Stripe Customer Portal session |
@@ -144,6 +147,24 @@ npm run dev
 ```
 
 Open [http://localhost:3000](http://localhost:3000).
+
+## Road alerts and local news
+
+Lite includes glanceable road alerts while driving and a **Local news** card when stopped. Alerts never scroll. One short banner shows at a time, auto-dismisses, and the same incident is not repeated. Voice readout uses `speechSynthesis` and stays muted until the driver turns it on.
+
+Free public sources (no paid keys):
+
+- **Tennessee:** TDOT SmartWay OpenData (`RoadwayIncidents`, `RoadwayOperations`, `RoadwayWeather`, `RoadwaySevereImpact`)
+- **Mississippi:** MDOT Traffic WZDx work zones at `api.mdottraffic.com`. The public incident list is used when `mdottraffic.com` answers.
+- **Arkansas:** IDriveArkansas public GeoJSON for closures, lane closures, construction, and border incidents. Credit: Courtesy of the Arkansas Department of Transportation.
+- **Alabama:** ALGO Traffic `TrafficEvents`
+- **Maryland:** CHART event export
+- **Indiana / Kansas / Nebraska:** public 511 GraphQL event layers
+- **Work zones:** keyless WZDx feeds for FL, GA, MO, WA, IA, KY, WI, ID, MN, AZ, OK, MD, LA, DE, ND, SD, NJ, IN, KS, and New England Compass (ME/NH/VT)
+- **Weather:** existing NWS active alerts, filtered to the driver and route corridor
+- **News:** Google News RSS search by city
+
+IBI 511 incident APIs that need a free developer key (`GA_511_API_KEY`, `FL_511_API_KEY`, and the other `*_511_API_KEY` vars) stay off until the key is set. Add another state by appending to `ROAD_ALERT_PROVIDERS` in `src/lib/roadAlertProviders.ts`.
 
 ## Data
 

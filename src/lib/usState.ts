@@ -79,6 +79,41 @@ function inBox(lat: number, lng: number, box: StateBounds): boolean {
   );
 }
 
+export function boundsForState(code: string): StateBounds | null {
+  const hit = US_STATES.find((state) => state.code === code.toUpperCase());
+  if (!hit) return null;
+  return {
+    minLat: hit.minLat,
+    maxLat: hit.maxLat,
+    minLng: hit.minLng,
+    maxLng: hit.maxLng,
+  };
+}
+
+/** State codes whose boxes overlap a padded query box. */
+export function statesIntersectingBounds(
+  bounds: StateBounds,
+  padDeg = 0.35
+): string[] {
+  const minLat = bounds.minLat - padDeg;
+  const maxLat = bounds.maxLat + padDeg;
+  const minLng = bounds.minLng - padDeg;
+  const maxLng = bounds.maxLng + padDeg;
+  const out: string[] = [];
+  for (const state of US_STATES) {
+    if (
+      state.maxLat < minLat ||
+      state.minLat > maxLat ||
+      state.maxLng < minLng ||
+      state.minLng > maxLng
+    ) {
+      continue;
+    }
+    out.push(state.code);
+  }
+  return out;
+}
+
 /** USPS code for a US point, or null when the lookup cannot place it. */
 export function stateFromLatLng(lat: number, lng: number): string | null {
   if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
