@@ -1,75 +1,94 @@
-import { NextRequest, NextResponse } from "next/server";
-import { isValidLatLng } from "@/lib/geo";
+import { NextResponse } from "next/server";
 import { lookupLocalNews } from "@/lib/localNews";
 import { providerListPublic } from "@/lib/roadAlertProviders";
 import { lookupRoadAlerts } from "@/lib/roadAlertsLookup";
 
 export const dynamic = "force-dynamic";
 
+/** Fixed probe point so /api/health works without query coordinates. */
+const HEALTH_LAT = 35.15;
+const HEALTH_LNG = -90.05;
+
 /**
  * Health check for the road-alert and local-news endpoints.
- * Optional ?lat=&lng= probes live data (defaults to a provider listing).
+ * Always probes Memphis. ok is true when providers respond, even if that
+ * location currently has 0 nearby alerts.
  */
-export async function GET(req: NextRequest) {
-  const { searchParams } = new URL(req.url);
-  const lat = Number(searchParams.get("lat"));
-  const lng = Number(searchParams.get("lng"));
-  const probe = isValidLatLng(lat, lng);
-
+export async function GET() {
   const providers = providerListPublic();
   let roadAlerts: {
     ok: boolean;
     path: string;
+    lat: number;
+    lng: number;
     alertCount?: number;
     providers?: unknown;
     error?: string;
-  } = { ok: true, path: "/api/road-alerts" };
+  } = {
+    ok: false,
+    path: "/api/road-alerts",
+    lat: HEALTH_LAT,
+    lng: HEALTH_LNG,
+  };
   let localNews: {
     ok: boolean;
     path: string;
+    lat: number;
+    lng: number;
     city?: string | null;
     headlineCount?: number;
     error?: string;
-  } = { ok: true, path: "/api/local-news" };
+  } = {
+    ok: false,
+    path: "/api/local-news",
+    lat: HEALTH_LAT,
+    lng: HEALTH_LNG,
+  };
 
-  if (probe) {
-    try {
-      const payload = await lookupRoadAlerts({
-        lat,
-        lng,
-        destLat: null,
-        destLng: null,
-        route: [],
-      });
-      roadAlerts = {
-        ok: payload.providers.some((provider) => provider.ok && !provider.skipped),
-        path: "/api/road-alerts",
-        alertCount: payload.alerts.length,
-        providers: payload.providers,
-      };
-    } catch (error) {
-      roadAlerts = {
-        ok: false,
-        path: "/api/road-alerts",
-        error: error instanceof Error ? error.message : "road alerts failed",
-      };
-    }
+  try {
+    const payload = await lookupRoadAlerts({
+      lat: HEALTH_LAT,
+      lng: HEALTH_LNG,
+      destLat: null,
+      destLng: null,
+      route: [],
+    });
+    roadAlerts = {
+      ok: payload.providers.some((provider) => provider.ok && !provider.skipped),
+      path: "/api/road-alerts",
+      lat: HEALTH_LAT,
+      lng: HEALTH_LNG,
+      alertCount: payload.alerts.length,
+      providers: payload.providers,
+    };
+  } catch (error) {
+    roadAlerts = {
+      ok: false,
+      path: "/api/road-alerts",
+      lat: HEALTH_LAT,
+      lng: HEALTH_LNG,
+      error: error instanceof Error ? error.message : "road alerts failed",
+    };
+  }
 
-    try {
-      const news = await lookupLocalNews({ lat, lng });
-      localNews = {
-        ok: Boolean(news.current && news.current.headlines.length > 0),
-        path: "/api/local-news",
-        city: news.current?.city ?? null,
-        headlineCount: news.current?.headlines.length ?? 0,
-      };
-    } catch (error) {
-      localNews = {
-        ok: false,
-        path: "/api/local-news",
-        error: error instanceof Error ? error.message : "local news failed",
-      };
-    }
+  try {
+    const news = await lookupLocalNews({ lat: HEALTH_LAT, lng: HEALTH_LNG });
+    localNews = {
+      ok: Boolean(news.current?.city),
+      path: "/api/local-news",
+      lat: HEALTH_LAT,
+      lng: HEALTH_LNG,
+      city: news.current?.city ?? null,
+      headlineCount: news.current?.headlines.length ?? 0,
+    };
+  } catch (error) {
+    localNews = {
+      ok: false,
+      path: "/api/local-news",
+      lat: HEALTH_LAT,
+      lng: HEALTH_LNG,
+      error: error instanceof Error ? error.message : "local news failed",
+    };
   }
 
   const ok = roadAlerts.ok && localNews.ok;
@@ -77,6 +96,7 @@ export async function GET(req: NextRequest) {
     {
       ok,
       service: "trooper-ping",
+      probe: { lat: HEALTH_LAT, lng: HEALTH_LNG, city: "Memphis" },
       checks: {
         roadAlerts,
         localNews,
