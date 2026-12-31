@@ -184,6 +184,19 @@ function mergeGrowth(dbValue: unknown, diskValue: unknown, replace: boolean): un
         existing.earlyReporterGranted === true || diskUser.earlyReporterGranted === true,
       referralRewarded:
         existing.referralRewarded === true || diskUser.referralRewarded === true,
+      phoneVerifiedAt: existing.phoneVerifiedAt || diskUser.phoneVerifiedAt,
+      phoneHash: existing.phoneHash || diskUser.phoneHash,
+      inviteRewardPending:
+        existing.inviteRewardPending === true || diskUser.inviteRewardPending === true,
+      pendingInviteDays: Math.max(
+        Number(existing.pendingInviteDays) || 0,
+        Number(diskUser.pendingInviteDays) || 0
+      ),
+      inviteRewardDaysGranted: Math.max(
+        Number(existing.inviteRewardDaysGranted) || 0,
+        Number(diskUser.inviteRewardDaysGranted) || 0
+      ),
+      trialClaimedAt: existing.trialClaimedAt || diskUser.trialClaimedAt,
       inviteCode: existing.inviteCode || diskUser.inviteCode,
       deviceId,
     };
@@ -274,6 +287,42 @@ function mergePresence(dbValue: unknown, diskValue: unknown, replace: boolean): 
   };
 }
 
+function mergeNestedMaps(
+  dbValue: unknown,
+  diskValue: unknown,
+  replace: boolean,
+  keys: string[]
+): Record<string, unknown> {
+  const disk = asObject(diskValue) || {};
+  if (replace) {
+    const out: Record<string, unknown> = {};
+    for (const key of keys) out[key] = asObject(disk[key]) || {};
+    return out;
+  }
+  const db = asObject(dbValue) || {};
+  const out: Record<string, unknown> = {};
+  for (const key of keys) {
+    out[key] = {
+      ...(asObject(disk[key]) || {}),
+      ...(asObject(db[key]) || {}),
+    };
+  }
+  return out;
+}
+
+function mergeTrials(dbValue: unknown, diskValue: unknown, replace: boolean): unknown {
+  return mergeNestedMaps(dbValue, diskValue, replace, [
+    "fingerprints",
+    "emails",
+    "processedSubscriptions",
+    "consumedCheckouts",
+  ]);
+}
+
+function mergePhones(dbValue: unknown, diskValue: unknown, replace: boolean): unknown {
+  return mergeNestedMaps(dbValue, diskValue, replace, ["hashes", "devices"]);
+}
+
 function mergeMapbox(dbValue: unknown, diskValue: unknown, replace: boolean): unknown {
   if (replace) return diskValue ?? { month: "", count: 0 };
   const db = asObject(dbValue);
@@ -313,6 +362,10 @@ function mergeStore(
       return mergePresence(dbValue, diskValue, replace);
     case "mapbox-usage":
       return mergeMapbox(dbValue, diskValue, replace);
+    case "trials":
+      return mergeTrials(dbValue, diskValue, replace);
+    case "phones":
+      return mergePhones(dbValue, diskValue, replace);
     default:
       return diskValue;
   }
@@ -364,6 +417,22 @@ function missingFromDatabase(
     }
     case "mapbox-usage":
       return dbValue == null && diskValue != null ? 1 : 0;
+    case "trials": {
+      const db = asObject(dbValue) || {};
+      const disk = asObject(diskValue) || {};
+      const missingFp = Object.keys(asObject(disk.fingerprints) || {}).filter(
+        (id) => !(id in (asObject(db.fingerprints) || {}))
+      ).length;
+      const missingEmail = Object.keys(asObject(disk.emails) || {}).filter(
+        (id) => !(id in (asObject(db.emails) || {}))
+      ).length;
+      return missingFp + missingEmail;
+    }
+    case "phones": {
+      const dbHashes = asObject(asObject(dbValue)?.hashes) || {};
+      const diskHashes = asObject(asObject(diskValue)?.hashes) || {};
+      return Object.keys(diskHashes).filter((id) => !(id in dbHashes)).length;
+    }
     default:
       return 0;
   }

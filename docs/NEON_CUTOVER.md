@@ -15,6 +15,8 @@ Do **not** delete the disk or change production until this checklist is done.
 | `data/growth.json` | `growth` | Device users, invite codes, grants, invite rewards |
 | `data/presence.json` | `presence` | Coarse heartbeats |
 | `data/mapbox-usage.json` | `mapbox-usage` | Monthly Mapbox counter |
+| `data/trials.json` | `trials` | Trial card fingerprints, emails, consumed checkouts |
+| `data/phones.json` | `phones` | Salted phone hashes for one-invite-per-number |
 | any other `data/*.json` | `disk-extra:<filename>` | Copied as-is so nothing is left behind |
 
 Device cookies (`tp_device`, `tp_ref`, `tp_reporter`) and the signed session cookie (`tp_session`) are unchanged. Lite stays login-free.

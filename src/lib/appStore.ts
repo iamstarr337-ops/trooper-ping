@@ -14,6 +14,8 @@ export const STORE_KEYS = [
   "growth",
   "presence",
   "mapbox-usage",
+  "trials",
+  "phones",
 ] as const;
 
 export type StoreKey = (typeof STORE_KEYS)[number] | `disk-extra:${string}`;

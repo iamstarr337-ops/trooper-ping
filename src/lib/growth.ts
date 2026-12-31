@@ -1,6 +1,7 @@
 /**
  * App-side growth store: device users, invite codes, referrals, and
- * time-limited Pro grants. Stripe subscriptions stay in the subscribers store.
+ * leftover time-limited Pro grants. New Pro trials go through Stripe.
+ * Stripe subscriptions stay in the subscribers store.
  */
 
 import { randomBytes } from "crypto";
@@ -11,7 +12,6 @@ export const EARLY_REPORTER_DAYS = 30;
 export const INVITE_REWARD_DAYS = 7;
 export const GRANT_BANK_CAP_DAYS = 90;
 
-const DAY_MS = 24 * 60 * 60 * 1000;
 const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const CODE_LENGTH = 8;
 
@@ -36,6 +36,12 @@ export interface GrowthUser {
   grants: GrantEvent[];
   earlyReporterGranted: boolean;
   referralRewarded: boolean;
+  phoneVerifiedAt?: string;
+  phoneHash?: string;
+  inviteRewardPending: boolean;
+  pendingInviteDays: number;
+  inviteRewardDaysGranted: number;
+  trialClaimedAt?: string;
 }
 
 interface GrowthFile {
@@ -55,12 +61,17 @@ export interface GrowthPublicState {
   earlyReporterRemaining: number;
   earlyReporterCap: number;
   firstPingAt: string | null;
+  phoneVerified: boolean;
+  inviteRewardPending: boolean;
+  pendingInviteDays: number;
+  referred: boolean;
 }
 
 export interface FirstPingResult {
   firstPing: boolean;
   earlyReporterGranted: boolean;
   inviteRewardGranted: boolean;
+  inviteRewardQueued: boolean;
   grantExpiresAt: string | null;
   earlyReporterRemaining: number;
 }
@@ -102,6 +113,18 @@ function normalizeUser(raw: Partial<GrowthUser> | undefined): GrowthUser | null 
       : [],
     earlyReporterGranted: raw.earlyReporterGranted === true,
     referralRewarded: raw.referralRewarded === true,
+    phoneVerifiedAt:
+      typeof raw.phoneVerifiedAt === "string" ? raw.phoneVerifiedAt : undefined,
+    phoneHash: typeof raw.phoneHash === "string" ? raw.phoneHash : undefined,
+    inviteRewardPending: raw.inviteRewardPending === true,
+    pendingInviteDays: Number.isFinite(raw.pendingInviteDays)
+      ? Math.max(0, Math.min(GRANT_BANK_CAP_DAYS, Number(raw.pendingInviteDays)))
+      : 0,
+    inviteRewardDaysGranted: Number.isFinite(raw.inviteRewardDaysGranted)
+      ? Math.max(0, Number(raw.inviteRewardDaysGranted))
+      : 0,
+    trialClaimedAt:
+      typeof raw.trialClaimedAt === "string" ? raw.trialClaimedAt : undefined,
   };
 }
 
@@ -174,12 +197,6 @@ export function normalizeInviteCode(value: unknown): string | null {
   return code;
 }
 
-function grantExpiryMs(user: GrowthUser | null | undefined): number {
-  if (!user?.grantExpiresAt) return 0;
-  const ms = Date.parse(user.grantExpiresAt);
-  return Number.isFinite(ms) ? ms : 0;
-}
-
 export function isGrantActive(
   expiresAt: string | null | undefined,
   now = Date.now()
@@ -197,17 +214,6 @@ function laterExpiry(a?: string, b?: string): string | undefined {
   return a;
 }
 
-function extendGrant(user: GrowthUser, days: number, now: number): number {
-  const current = grantExpiryMs(user);
-  const base = Math.max(current, now);
-  const remaining = Math.max(0, base - now);
-  const capMs = GRANT_BANK_CAP_DAYS * DAY_MS;
-  if (remaining >= capMs) return 0;
-  const next = Math.min(now + capMs, base + days * DAY_MS);
-  user.grantExpiresAt = new Date(next).toISOString();
-  return next - base;
-}
-
 function ensureUserInFile(data: GrowthFile, deviceId: string): GrowthUser {
   const existing = data.users[deviceId];
   if (existing) return existing;
@@ -219,6 +225,9 @@ function ensureUserInFile(data: GrowthFile, deviceId: string): GrowthUser {
     grants: [],
     earlyReporterGranted: false,
     referralRewarded: false,
+    inviteRewardPending: false,
+    pendingInviteDays: 0,
+    inviteRewardDaysGranted: 0,
   };
   data.users[deviceId] = user;
   data.inviteCodes[inviteCode] = deviceId;
@@ -274,7 +283,9 @@ export async function getGrowthUser(deviceId: string): Promise<GrowthUser | null
   return data.users[deviceId] || null;
 }
 
-export async function getDeviceIdForCustomer(customerId: string): Promise<string | null> {
+export async function getDeviceIdForCustomer(
+  customerId: string
+): Promise<string | null> {
   const data = await readGrowth();
   return data.customerDevices[customerId] || null;
 }
@@ -342,6 +353,10 @@ export async function publicGrowthState(deviceId: string): Promise<GrowthPublicS
         ),
         earlyReporterCap: EARLY_REPORTER_CAP,
         firstPingAt: user.firstPingAt || null,
+        phoneVerified: Boolean(user.phoneVerifiedAt),
+        inviteRewardPending: user.inviteRewardPending,
+        pendingInviteDays: user.pendingInviteDays || 0,
+        referred: Boolean(user.referredByDeviceId),
       },
     };
   });
@@ -358,49 +373,51 @@ export async function persistReferrer(
   const code = normalizeInviteCode(rawCode);
   if (!code) return { ok: false, stored: false, reason: "invalid_code" };
 
-  return withGrowth<{ ok: boolean; stored: boolean; reason?: string; code?: string }>((data) => {
-    const user = ensureUserInFile(data, deviceId);
-    const inviterId = data.inviteCodes[code];
-    if (!inviterId || !data.users[inviterId]) {
-      return {
-        write: true,
-        result: { ok: false, stored: false, reason: "unknown_code" },
-      };
-    }
-    if (inviterId === deviceId || user.inviteCode === code) {
-      return {
-        write: true,
-        result: { ok: false, stored: false, reason: "self_referral" },
-      };
-    }
-    if (user.customerId && data.users[inviterId].customerId === user.customerId) {
-      return {
-        write: true,
-        result: { ok: false, stored: false, reason: "self_referral" },
-      };
-    }
-    if (user.firstPingAt) {
-      return {
-        write: true,
-        result: { ok: false, stored: false, reason: "not_new_visitor" },
-      };
-    }
-    if (user.referredBy) {
-      return {
-        write: true,
-        result: {
-          ok: true,
-          stored: false,
-          reason: "already_attributed",
-          code: user.referredBy,
-        },
-      };
-    }
+  return withGrowth<{ ok: boolean; stored: boolean; reason?: string; code?: string }>(
+    (data) => {
+      const user = ensureUserInFile(data, deviceId);
+      const inviterId = data.inviteCodes[code];
+      if (!inviterId || !data.users[inviterId]) {
+        return {
+          write: true,
+          result: { ok: false, stored: false, reason: "unknown_code" },
+        };
+      }
+      if (inviterId === deviceId || user.inviteCode === code) {
+        return {
+          write: true,
+          result: { ok: false, stored: false, reason: "self_referral" },
+        };
+      }
+      if (user.customerId && data.users[inviterId].customerId === user.customerId) {
+        return {
+          write: true,
+          result: { ok: false, stored: false, reason: "self_referral" },
+        };
+      }
+      if (user.firstPingAt) {
+        return {
+          write: true,
+          result: { ok: false, stored: false, reason: "not_new_visitor" },
+        };
+      }
+      if (user.referredBy) {
+        return {
+          write: true,
+          result: {
+            ok: true,
+            stored: false,
+            reason: "already_attributed",
+            code: user.referredBy,
+          },
+        };
+      }
 
-    user.referredBy = code;
-    user.referredByDeviceId = inviterId;
-    return { write: true, result: { ok: true, stored: true, code } };
-  });
+      user.referredBy = code;
+      user.referredByDeviceId = inviterId;
+      return { write: true, result: { ok: true, stored: true, code } };
+    }
+  );
 }
 
 export async function recordFirstPing(
@@ -423,6 +440,7 @@ export async function recordFirstPing(
           firstPing: false,
           earlyReporterGranted: false,
           inviteRewardGranted: false,
+          inviteRewardQueued: user.inviteRewardPending,
           grantExpiresAt: isGrantActive(user.grantExpiresAt) ? user.grantExpiresAt! : null,
           earlyReporterRemaining: remainingBefore,
         },
@@ -447,33 +465,9 @@ export async function recordFirstPing(
       }
     }
 
-    let earlyReporterGranted = false;
-    const customerAlreadyGranted = Boolean(
-      user.customerId && data.earlyReporterCustomerIds.includes(user.customerId)
-    );
-    const deviceAlreadyGranted = data.earlyReporterDeviceIds.includes(deviceId);
-    if (
-      !user.earlyReporterGranted &&
-      !deviceAlreadyGranted &&
-      !customerAlreadyGranted &&
-      data.earlyReporterCount < EARLY_REPORTER_CAP
-    ) {
-      user.earlyReporterGranted = true;
-      data.earlyReporterCount += 1;
-      data.earlyReporterDeviceIds.push(deviceId);
-      if (user.customerId) data.earlyReporterCustomerIds.push(user.customerId);
-      const added = extendGrant(user, EARLY_REPORTER_DAYS, now);
-      if (added > 0) {
-        user.grants.push({
-          kind: "early_reporter",
-          days: EARLY_REPORTER_DAYS,
-          grantedAt: user.firstPingAt,
-        });
-        earlyReporterGranted = true;
-      }
-    }
-
-    let inviteRewardGranted = false;
+    // Cookie-granted Pro is no longer issued on first ping. Existing grants
+    // stay until they expire. Early-reporter slots are claimed at trial checkout.
+    let inviteRewardQueued = false;
     const inviterId = user.referredByDeviceId;
     const inviter = inviterId ? data.users[inviterId] : undefined;
     const selfReferral =
@@ -483,30 +477,290 @@ export async function recordFirstPing(
       Boolean(user.customerId && inviter.customerId && user.customerId === inviter.customerId);
 
     if (!user.referralRewarded && inviter && !selfReferral) {
-      const added = extendGrant(inviter, INVITE_REWARD_DAYS, now);
-      user.referralRewarded = true;
-      if (added > 0) {
-        inviter.grants.push({
-          kind: "invite_reward",
-          days: INVITE_REWARD_DAYS,
-          grantedAt: user.firstPingAt,
-          fromDeviceId: deviceId,
-        });
-        inviteRewardGranted = true;
-      }
+      user.inviteRewardPending = true;
+      inviteRewardQueued = true;
     } else if (selfReferral) {
       user.referralRewarded = true;
+      user.inviteRewardPending = false;
     }
 
     return {
       write: true,
       result: {
         firstPing: true,
-        earlyReporterGranted,
-        inviteRewardGranted,
+        earlyReporterGranted: false,
+        inviteRewardGranted: false,
+        inviteRewardQueued,
         grantExpiresAt: isGrantActive(user.grantExpiresAt) ? user.grantExpiresAt! : null,
         earlyReporterRemaining: Math.max(0, EARLY_REPORTER_CAP - data.earlyReporterCount),
       },
     };
   });
+}
+
+export async function markPhoneVerified(
+  deviceId: string,
+  phoneHash: string
+): Promise<GrowthUser> {
+  return withGrowth((data) => {
+    const user = ensureUserInFile(data, deviceId);
+    user.phoneVerifiedAt = user.phoneVerifiedAt || new Date().toISOString();
+    user.phoneHash = phoneHash;
+    return { write: true, result: user };
+  });
+}
+
+export async function inviteeReadyForReward(deviceId: string): Promise<{
+  ready: boolean;
+  inviterId: string | null;
+  user: GrowthUser | null;
+}> {
+  const data = await readGrowth();
+  const user = data.users[deviceId] || null;
+  if (!user) return { ready: false, inviterId: null, user: null };
+  const inviterId = user.referredByDeviceId || null;
+  const inviter = inviterId ? data.users[inviterId] : undefined;
+  const selfReferral =
+    !inviter ||
+    inviter.deviceId === user.deviceId ||
+    inviter.inviteCode === user.inviteCode ||
+    Boolean(user.customerId && inviter.customerId && user.customerId === inviter.customerId);
+  const ready = Boolean(
+    user.firstPingAt &&
+      user.phoneVerifiedAt &&
+      !user.referralRewarded &&
+      inviter &&
+      !selfReferral
+  );
+  return { ready, inviterId: ready ? inviterId : null, user };
+}
+
+export async function markInviteRewardSettled(inviteeDeviceId: string): Promise<void> {
+  await withGrowth((data) => {
+    const user = data.users[inviteeDeviceId];
+    if (!user) return { write: false, result: undefined };
+    user.referralRewarded = true;
+    user.inviteRewardPending = false;
+    return { write: true, result: undefined };
+  });
+}
+
+export async function addPendingInviteDays(
+  deviceId: string,
+  days: number
+): Promise<number> {
+  return withGrowth((data) => {
+    const user = ensureUserInFile(data, deviceId);
+    const used =
+      (user.inviteRewardDaysGranted || 0) + (user.pendingInviteDays || 0);
+    const remainingCap = Math.max(0, GRANT_BANK_CAP_DAYS - used);
+    const add = Math.max(0, Math.min(days, remainingCap));
+    user.pendingInviteDays = (user.pendingInviteDays || 0) + add;
+    return { write: true, result: add };
+  });
+}
+
+export async function consumePendingInviteDays(deviceId: string): Promise<number> {
+  return withGrowth((data) => {
+    const user = data.users[deviceId];
+    if (!user) return { write: false, result: 0 };
+    const days = user.pendingInviteDays || 0;
+    user.pendingInviteDays = 0;
+    user.inviteRewardDaysGranted = (user.inviteRewardDaysGranted || 0) + days;
+    return { write: true, result: days };
+  });
+}
+
+export async function consumePendingInviteDaysFor(opts: {
+  deviceId?: string | null;
+  customerId?: string | null;
+}): Promise<number> {
+  return withGrowth((data) => {
+    const ids = new Set<string>();
+    if (opts.deviceId && data.users[opts.deviceId]) ids.add(opts.deviceId);
+    if (opts.customerId) {
+      const linked = data.customerDevices[opts.customerId];
+      if (linked && data.users[linked]) ids.add(linked);
+      for (const user of Object.values(data.users)) {
+        if (user.customerId === opts.customerId) ids.add(user.deviceId);
+      }
+    }
+    let consumed = 0;
+    ids.forEach((id) => {
+      const user = data.users[id];
+      if (!user) return;
+      const days = user.pendingInviteDays || 0;
+      if (days <= 0) return;
+      user.pendingInviteDays = 0;
+      user.inviteRewardDaysGranted = (user.inviteRewardDaysGranted || 0) + days;
+      consumed = Math.max(consumed, days);
+    });
+    return { write: consumed > 0, result: consumed };
+  });
+}
+
+export async function pendingInviteDaysFor(opts: {
+  deviceId?: string | null;
+  customerId?: string | null;
+}): Promise<number> {
+  const data = await readGrowth();
+  let days = 0;
+  if (opts.deviceId && data.users[opts.deviceId]) {
+    days = Math.max(days, data.users[opts.deviceId].pendingInviteDays || 0);
+  }
+  if (opts.customerId) {
+    const linked = data.customerDevices[opts.customerId];
+    if (linked && data.users[linked]) {
+      days = Math.max(days, data.users[linked].pendingInviteDays || 0);
+    }
+    for (const user of Object.values(data.users)) {
+      if (user.customerId === opts.customerId) {
+        days = Math.max(days, user.pendingInviteDays || 0);
+      }
+    }
+  }
+  return days;
+}
+
+export async function recordInviteRewardGrant(
+  inviterDeviceId: string,
+  fromDeviceId: string,
+  days: number
+): Promise<void> {
+  await withGrowth((data) => {
+    const inviter = data.users[inviterDeviceId];
+    if (!inviter) return { write: false, result: undefined };
+    inviter.inviteRewardDaysGranted = (inviter.inviteRewardDaysGranted || 0) + days;
+    inviter.grants.push({
+      kind: "invite_reward",
+      days,
+      grantedAt: new Date().toISOString(),
+      fromDeviceId,
+    });
+    return { write: true, result: undefined };
+  });
+}
+
+export async function inviteRewardDaysRemaining(deviceId: string): Promise<number> {
+  const user = await getGrowthUser(deviceId);
+  if (!user) return GRANT_BANK_CAP_DAYS;
+  const used =
+    (user.inviteRewardDaysGranted || 0) + (user.pendingInviteDays || 0);
+  return Math.max(0, GRANT_BANK_CAP_DAYS - used);
+}
+
+/**
+ * Claim one of the first-100 early-reporter trial slots.
+ * Existing cookie-era claims stay counted so the remaining number stays accurate.
+ */
+export async function claimEarlyReporterSlot(opts: {
+  deviceId?: string | null;
+  customerId?: string | null;
+}): Promise<{ claimed: boolean; remaining: number }> {
+  return withGrowth<{ claimed: boolean; remaining: number }>((data) => {
+    const deviceId = opts.deviceId || null;
+    const customerId = opts.customerId || null;
+    if (deviceId) ensureUserInFile(data, deviceId);
+
+    const alreadyDevice = Boolean(
+      deviceId && data.earlyReporterDeviceIds.includes(deviceId)
+    );
+    const alreadyCustomer = Boolean(
+      customerId && data.earlyReporterCustomerIds.includes(customerId)
+    );
+    const user = deviceId ? data.users[deviceId] : undefined;
+    if (alreadyDevice || alreadyCustomer || user?.earlyReporterGranted) {
+      if (user && !user.earlyReporterGranted) user.earlyReporterGranted = true;
+      return {
+        write: true,
+        result: {
+          claimed: true,
+          remaining: Math.max(0, EARLY_REPORTER_CAP - data.earlyReporterCount),
+        },
+      };
+    }
+    if (data.earlyReporterCount >= EARLY_REPORTER_CAP) {
+      return { write: true, result: { claimed: false, remaining: 0 } };
+    }
+
+    data.earlyReporterCount += 1;
+    if (deviceId) {
+      data.earlyReporterDeviceIds.push(deviceId);
+      if (user) {
+        user.earlyReporterGranted = true;
+        user.trialClaimedAt = new Date().toISOString();
+      }
+    }
+    if (customerId && !data.earlyReporterCustomerIds.includes(customerId)) {
+      data.earlyReporterCustomerIds.push(customerId);
+    }
+    return {
+      write: true,
+      result: {
+        claimed: true,
+        remaining: Math.max(0, EARLY_REPORTER_CAP - data.earlyReporterCount),
+      },
+    };
+  });
+}
+
+export async function releaseEarlyReporterSlot(opts: {
+  deviceId?: string | null;
+  customerId?: string | null;
+}): Promise<void> {
+  await withGrowth((data) => {
+    const deviceId = opts.deviceId || null;
+    const customerId = opts.customerId || null;
+    let released = false;
+    if (deviceId && data.earlyReporterDeviceIds.includes(deviceId)) {
+      data.earlyReporterDeviceIds = data.earlyReporterDeviceIds.filter(
+        (id) => id !== deviceId
+      );
+      const user = data.users[deviceId];
+      if (user) user.earlyReporterGranted = false;
+      released = true;
+    }
+    if (customerId && data.earlyReporterCustomerIds.includes(customerId)) {
+      data.earlyReporterCustomerIds = data.earlyReporterCustomerIds.filter(
+        (id) => id !== customerId
+      );
+      released = true;
+    }
+    if (released) {
+      data.earlyReporterCount = Math.max(0, data.earlyReporterCount - 1);
+    }
+    return { write: true, result: undefined };
+  });
+}
+
+export async function markTrialClaimed(deviceId: string): Promise<void> {
+  await withGrowth((data) => {
+    const user = ensureUserInFile(data, deviceId);
+    user.trialClaimedAt = user.trialClaimedAt || new Date().toISOString();
+    return { write: true, result: undefined };
+  });
+}
+
+export async function eligibleForEarlyReporterTrial(opts: {
+  deviceId?: string | null;
+  customerId?: string | null;
+}): Promise<boolean> {
+  const data = await readGrowth();
+  if (opts.deviceId) {
+    const user = data.users[opts.deviceId];
+    if (!user?.firstPingAt) return false;
+    if (
+      user.earlyReporterGranted ||
+      data.earlyReporterDeviceIds.includes(opts.deviceId)
+    ) {
+      return false;
+    }
+  }
+  if (
+    opts.customerId &&
+    data.earlyReporterCustomerIds.includes(opts.customerId)
+  ) {
+    return false;
+  }
+  return data.earlyReporterCount < EARLY_REPORTER_CAP;
 }

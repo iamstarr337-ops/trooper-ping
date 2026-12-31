@@ -6,6 +6,10 @@ import {
   SubStatus,
   upsertSubscriber,
 } from "@/lib/subscribers";
+import {
+  fulfillCheckoutSession,
+  fulfillSubscriptionCreated,
+} from "@/lib/trialFulfillment";
 
 export const runtime = "nodejs";
 
@@ -51,33 +55,18 @@ export async function POST(req: NextRequest) {
       case "checkout.session.completed": {
         const cs = event.data.object as Stripe.Checkout.Session;
         if (cs.mode !== "subscription") break;
-        const customerId =
-          typeof cs.customer === "string" ? cs.customer : cs.customer?.id;
-        if (!customerId) break;
-
-        let status: SubStatus = "active";
-        let subscriptionId: string | undefined;
-        let priceIdVal: string | undefined;
-
-        if (typeof cs.subscription === "string") {
-          subscriptionId = cs.subscription;
-          try {
-            const sub = await getStripe().subscriptions.retrieve(cs.subscription);
-            status = sub.status as SubStatus;
-            priceIdVal = sub.items?.data?.[0]?.price?.id;
-          } catch {
-            /* keep active default after successful checkout */
-          }
-        }
-
-        await upsertSubscriber({
-          customerId,
-          email: cs.customer_details?.email || cs.customer_email || undefined,
-          subscriptionId,
-          status,
-          priceId: priceIdVal,
-          updatedAt: new Date().toISOString(),
+        const session = await getStripe().checkout.sessions.retrieve(cs.id, {
+          expand: ["subscription", "subscription.default_payment_method"],
         });
+        await fulfillCheckoutSession({
+          session,
+          deviceId: session.metadata?.deviceId || session.client_reference_id,
+        });
+        break;
+      }
+      case "customer.subscription.created": {
+        const sub = event.data.object as Stripe.Subscription;
+        await fulfillSubscriptionCreated(sub);
         break;
       }
       case "customer.subscription.updated": {

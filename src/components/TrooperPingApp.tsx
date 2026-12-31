@@ -80,6 +80,7 @@ import { Layers, LocateFixed } from "lucide-react";
 import { useHeatmap } from "@/hooks/useHeatmap";
 import type { HeatmapFilter } from "@/lib/heatmapShared";
 import InviteFriendsCard from "./InviteFriendsCard";
+import PhoneVerifyCard from "./PhoneVerifyCard";
 import EarlyReporterBanner from "./EarlyReporterBanner";
 import WeatherWidget from "./WeatherWidget";
 import { useLocalWeather } from "@/hooks/useLocalWeather";
@@ -124,6 +125,10 @@ export default function TrooperPingApp() {
   const [earlyReporterRemaining, setEarlyReporterRemaining] = useState(100);
   const [earlyBannerVisible, setEarlyBannerVisible] = useState(false);
   const [invitePromptOpen, setInvitePromptOpen] = useState(false);
+  const [phoneVerifyOpen, setPhoneVerifyOpen] = useState(false);
+  const phoneVerifyDismissedRef = useRef(false);
+  const [trialDays, setTrialDays] = useState(7);
+  const [trialAlreadyUsed, setTrialAlreadyUsed] = useState(false);
   const [meLoaded, setMeLoaded] = useState(false);
   const [heatmapEnabled, setHeatmapEnabled] = useState(false);
   const [heatmapFilter, setHeatmapFilter] = useState<HeatmapFilter>("all");
@@ -377,6 +382,13 @@ export default function TrooperPingApp() {
       if (Number.isFinite(data.earlyReporterRemaining)) {
         setEarlyReporterRemaining(Number(data.earlyReporterRemaining));
       }
+      if (Number.isFinite(data.trialDays)) {
+        setTrialDays(Number(data.trialDays));
+      }
+      setTrialAlreadyUsed(Boolean(data.trialAlreadyUsed));
+      if (data.inviteVerificationNeeded && !phoneVerifyDismissedRef.current) {
+        setPhoneVerifyOpen(true);
+      }
       setMeLoaded(true);
       return isSub;
     } catch {
@@ -569,7 +581,13 @@ export default function TrooperPingApp() {
           });
           const data = await res.json().catch(() => ({}));
           if (!cancelled) {
-            if (res.ok && data.subscribed) {
+            if (data.trialAlreadyUsed) {
+              showToast(
+                data.message ||
+                  "Trial already used on this card, subscribe for $5.99/mo"
+              );
+              if (res.ok && data.subscribed) setSubscribed(true);
+            } else if (res.ok && data.subscribed) {
               setSubscribed(true);
               showToast("Welcome to TrooperPing Pro!");
             } else {
@@ -802,15 +820,18 @@ export default function TrooperPingApp() {
     showToast(
       `${data.type === "speed_check" ? "Speed check dropped" : "Trooper pin dropped"} · ${data.label}`
     );
-    const granted = Boolean(posted?.growth?.earlyReporterGranted);
     const isSub = await refreshMe();
-    if (granted) {
+    if (posted?.growth?.inviteVerificationNeeded) {
+      phoneVerifyDismissedRef.current = false;
+      setPhoneVerifyOpen(true);
+    }
+    if (!isSub) {
       window.setTimeout(() => {
-        showToast("You got 30 days of Pro free");
-      }, 3400);
-    } else if (!isSub) {
-      window.setTimeout(() => {
-        showToast("Unlock live locations with Pro ($5.99/mo)");
+        showToast(
+          trialDays > 0
+            ? `Start a ${trialDays}-day Pro trial — card required, then $5.99/mo unless canceled`
+            : "Unlock live locations with Pro ($5.99/mo)"
+        );
       }, 3400);
     }
     setInvitePromptOpen(true);
@@ -1727,10 +1748,24 @@ export default function TrooperPingApp() {
       />
 
       <InviteFriendsCard
-        open={invitePromptOpen && !pinDrop && !navLive}
+        open={invitePromptOpen && !pinDrop && !navLive && !phoneVerifyOpen}
         inviteUrl={inviteCode ? inviteUrlForCode(inviteCode) : null}
         onInvite={() => void handleInviteFriends()}
         onClose={() => setInvitePromptOpen(false)}
+      />
+
+      <PhoneVerifyCard
+        open={phoneVerifyOpen && !pinDrop && !navLive}
+        onClose={() => {
+          phoneVerifyDismissedRef.current = true;
+          setPhoneVerifyOpen(false);
+        }}
+        onVerified={() => {
+          phoneVerifyDismissedRef.current = true;
+          setPhoneVerifyOpen(false);
+          showToast("Phone verified");
+          void refreshMe();
+        }}
       />
 
       {!pinDrop && !navOpen && (selectedPing || selectedCamera) && (
@@ -1855,6 +1890,8 @@ export default function TrooperPingApp() {
         busy={checkoutBusy}
         error={checkoutError}
         socialProofLine={paywallSocialProofLine(socialStats)}
+        trialDays={trialDays}
+        trialAlreadyUsed={trialAlreadyUsed}
       />
     </div>
   );

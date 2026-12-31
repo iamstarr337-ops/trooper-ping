@@ -14,6 +14,8 @@ export const DISK_STORE_FILES = {
   growth: "growth.json",
   presence: "presence.json",
   "mapbox-usage": "mapbox-usage.json",
+  trials: "trials.json",
+  phones: "phones.json",
 } as const;
 
 export type DiskStoreName = keyof typeof DISK_STORE_FILES;
@@ -177,6 +179,27 @@ export function countRecords(store: DiskStoreName, value: unknown): number {
     }
     case "mapbox-usage":
       return value && typeof value === "object" ? 1 : 0;
+    case "trials": {
+      if (!value || typeof value !== "object" || Array.isArray(value)) return 0;
+      const fingerprints = (value as { fingerprints?: unknown }).fingerprints;
+      const emails = (value as { emails?: unknown }).emails;
+      const fp =
+        fingerprints && typeof fingerprints === "object" && !Array.isArray(fingerprints)
+          ? Object.keys(fingerprints as object).length
+          : 0;
+      const em =
+        emails && typeof emails === "object" && !Array.isArray(emails)
+          ? Object.keys(emails as object).length
+          : 0;
+      return fp + em;
+    }
+    case "phones": {
+      if (!value || typeof value !== "object" || Array.isArray(value)) return 0;
+      const hashes = (value as { hashes?: unknown }).hashes;
+      return hashes && typeof hashes === "object" && !Array.isArray(hashes)
+        ? Object.keys(hashes as object).length
+        : 0;
+    }
     default:
       return 0;
   }

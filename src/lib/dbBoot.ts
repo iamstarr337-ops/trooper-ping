@@ -26,6 +26,8 @@ async function initializeMissingStores(): Promise<void> {
   const { emptyTrustFile } = await import("./trustStore");
   const { emptySubscribersFile } = await import("./subscribers");
   const { emptyMapboxUsage } = await import("./mapboxQuota");
+  const { emptyTrialFile } = await import("./trialStore");
+  const { emptyPhoneFile } = await import("./phoneStore");
 
   await seedPingsIfEmpty();
   await seedHistoryIfEmpty();
@@ -43,6 +45,12 @@ async function initializeMissingStores(): Promise<void> {
   }
   if ((await readDocUnsafe("mapbox-usage")) == null) {
     await writeDocUnsafe("mapbox-usage", emptyMapboxUsage());
+  }
+  if ((await readDocUnsafe("trials")) == null) {
+    await writeDocUnsafe("trials", emptyTrialFile());
+  }
+  if ((await readDocUnsafe("phones")) == null) {
+    await writeDocUnsafe("phones", emptyPhoneFile());
   }
 }
 

@@ -11,8 +11,11 @@ import {
 import {
   activeGrantExpiresAt,
   ensureGrowthUser,
+  getGrowthUser,
   recordFirstPing,
 } from "@/lib/growth";
+import { settleInviteReward } from "@/lib/inviteRewards";
+import { phoneVerificationAvailable } from "@/lib/sms";
 import {
   attachReporterCookie,
   resolveReporterIdentity,
@@ -160,11 +163,27 @@ export async function POST(req: NextRequest) {
     customerId: access.session?.customerId,
     refCode: readRefFromCookies() || refFromBody,
   });
+  const user = await getGrowthUser(deviceId);
+  let inviteRewardGranted = growth.inviteRewardGranted;
+  if (user?.phoneVerifiedAt && user.inviteRewardPending) {
+    const settled = await settleInviteReward(deviceId);
+    inviteRewardGranted = settled.granted;
+  }
   const subscribed = access.stripeSubscribed || Boolean(growth.grantExpiresAt);
+  const inviteVerificationNeeded = Boolean(
+    phoneVerificationAvailable() &&
+      user?.referredByDeviceId &&
+      user.firstPingAt &&
+      !user.phoneVerifiedAt &&
+      user.inviteRewardPending
+  );
 
   const growthPayload = {
     firstPing: growth.firstPing,
     earlyReporterGranted: growth.earlyReporterGranted,
+    inviteRewardGranted,
+    inviteRewardQueued: Boolean(user?.inviteRewardPending) && !inviteRewardGranted,
+    inviteVerificationNeeded,
     grantExpiresAt: growth.grantExpiresAt,
     earlyReporterRemaining: growth.earlyReporterRemaining,
     subscribed,

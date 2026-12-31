@@ -11,7 +11,7 @@ Mobile-first map (MapLibre). Routing uses Mapbox live traffic when `MAPBOX_ACCES
 - GPS locate + **Report Trooper Ping** for Lite and Pro (rate-limited)
 - Report type: **moving** | **parked/posted**, optional note, anonymous
 - Nearby pings API with soft fade (~45 min) and hard expire (~2 hr)
-- Stripe Checkout subscription + Customer Portal + webhook sync
+- Stripe Checkout subscription trials (card required) + Customer Portal + webhook sync
 - Lite: full map/cameras/reporting; `GET /api/pings` returns counts only (`gated: true`, no coordinates)
 - Pro: live trooper pins, nearby list, and flagging
 - Basic per-IP rate limits + flag endpoint (subscribers)
@@ -25,7 +25,7 @@ Mobile-first map (MapLibre). Routing uses Mapbox live traffic when `MAPBOX_ACCES
 
 - Next.js 14 App Router + TypeScript + Tailwind
 - Stripe (`stripe` npm) for Checkout + Billing Portal
-- Postgres stores (`DATABASE_URL`) for pings, subscribers, growth, trust, heatmap history, presence, and Mapbox quota
+- Postgres stores (`DATABASE_URL`) for pings, subscribers, growth, trust, heatmap history, presence, trials, phone claims, and Mapbox quota
 - httpOnly signed session cookie after successful Checkout
 
 ### API
@@ -35,9 +35,11 @@ Mobile-first map (MapLibre). Routing uses Mapbox live traffic when `MAPBOX_ACCES
 | `GET` | `/api/pings?lat=&lng=&radiusKm=` | Pro: full nearby feed + coordinates. Lite: `{ gated: true, pings: [], activeCount, nearbyCount }` |
 | `POST` | `/api/pings` | Create ping — open to Lite and Pro (rate-limited) |
 | `POST` | `/api/pings/[id]/flag` | Flag — **requires subscription** |
-| `POST` | `/api/checkout` | Create Stripe Checkout Session (`mode: subscription`) |
-| `POST` | `/api/checkout/complete` | Exchange `session_id` → set session cookie |
-| `POST` | `/api/stripe/webhook` | `checkout.session.completed`, `customer.subscription.updated/deleted` |
+| `POST` | `/api/checkout` | Create Stripe Checkout Session (`mode: subscription`, card-required trial) |
+| `POST` | `/api/checkout/complete` | Exchange `session_id` → set session cookie; enforce one trial per card/email |
+| `POST` | `/api/stripe/webhook` | `checkout.session.completed`, `customer.subscription.created/updated/deleted` |
+| `POST` | `/api/phone/send` | Send SMS one-time code when Twilio Verify is configured |
+| `POST` | `/api/phone/verify` | Verify SMS code; unlock a pending invite reward |
 | `GET` | `/api/heatmap?filter=&tz=` | Aggregated hotspot cells. Lite: coarse/blurred. Pro (Stripe or unexpired grant): full detail. Filters: `now`, `weekday_nights`, `weekends`, `all`. |
 | `GET` | `/api/me` | `{ subscribed: boolean, trustedReporter?: boolean, … }` including complimentary grant + invite code |
 | `POST` | `/api/presence` | Coarse heartbeat (`lat`/`lng` rounded to ~1 km) keyed by the `tp_device` cookie. Active = seen in the last 15 min. |
@@ -68,6 +70,10 @@ MAPBOX_ACCESS_TOKEN=          # server-only; never NEXT_PUBLIC_
 MAPBOX_MONTHLY_CAP=95000      # hard UTC-month cap for Directions + Geocoding
 MAPILLARY_ACCESS_TOKEN=       # optional; street-level photos + coverage tiles
 DATABASE_URL=                 # Postgres; Neon pooled URL in production
+TWILIO_ACCOUNT_SID=           # optional; phone-verified invite rewards
+TWILIO_AUTH_TOKEN=
+TWILIO_VERIFY_SERVICE_SID=
+PHONE_HASH_SALT=              # optional; falls back to SESSION_SECRET
 ```
 
 `MAPILLARY_ACCESS_TOKEN` is a Mapillary client token from [Mapillary developers](https://www.mapillary.com/dashboard/developers). Keep it server-side (`MAPILLARY_ACCESS_TOKEN`, never `NEXT_PUBLIC_*`). `/api/streetview` uses it for Graph API v4 image search. `/api/map-config` returns the same token to the browser only so coverage vector tiles can load; leave the variable unset to hide all Mapillary UI. Imagery is © Mapillary contributors, CC BY-SA. Elevation uses AWS Terrain Tiles (Terrarium) with attribution kept in the collapsed map credits.
@@ -145,11 +151,43 @@ Persistent app data lives in Postgres (`DATABASE_URL`):
 
 - Pings, ping history (anonymized heatmap), reporter trust
 - Subscribers (Stripe customer id / email)
-- Growth / complimentary Pro (device users, invite codes, time-limited grants)
+- Growth / leftover complimentary Pro (device users, invite codes, time-limited grants)
+- Trial abuse records (card fingerprints + emails that already used a trial)
+- Phone invite claims (salted phone hashes, one invite count per number)
 - Presence heartbeats (device id + coarse location, pruned after 15 min)
 - Mapbox monthly usage
 
 On boot, if legacy JSON files are still on disk, they are imported and verified before the server accepts traffic. See [docs/NEON_CUTOVER.md](docs/NEON_CUTOVER.md). After cutover the Render disk is unused.
+
+## Trials, invites, and required settings
+
+Lite stays free with no login. New Pro access is a Stripe Checkout trial: a card is required, the first 100 reporters get 30 days, everyone else gets 7, then Pro bills **$5.99/mo** unless canceled. Cancel anytime. Existing Stripe subscribers and unexpired cookie grants keep Pro until they expire.
+
+**Env vars**
+
+| Variable | Required | Purpose |
+|----------|----------|---------|
+| `STRIPE_SECRET_KEY` | yes for checkout | Stripe API |
+| `STRIPE_PRICE_ID` | yes for checkout | Live price `price_1UHQsqFnXXIYS3f4o1WkhRoW` ($5.99/mo) |
+| `STRIPE_WEBHOOK_SECRET` | yes for webhook sync | Signing secret for `/api/stripe/webhook` |
+| `NEXT_PUBLIC_APP_URL` | yes | Checkout success/cancel URLs |
+| `SESSION_SECRET` | yes | Signed session cookie; also salts phone hashes if `PHONE_HASH_SALT` is unset |
+| `DATABASE_URL` | yes at runtime | Neon pooled Postgres URL |
+| `PHONE_HASH_SALT` | optional | Dedicated salt for stored phone hashes |
+| `TWILIO_ACCOUNT_SID` | optional | Enables SMS phone verification |
+| `TWILIO_AUTH_TOKEN` | optional | Twilio auth |
+| `TWILIO_VERIFY_SERVICE_SID` | optional | Twilio Verify service |
+
+If any Twilio Verify key is missing, the phone step is hidden and invite rewards stay pending (not granted) until verification is available.
+
+**Stripe webhook events** (Dashboard → Developers → Webhooks → endpoint `https://trooperping.com/api/stripe/webhook`):
+
+- `checkout.session.completed`
+- `customer.subscription.created`
+- `customer.subscription.updated`
+- `customer.subscription.deleted`
+
+Enable the Customer Portal under Settings → Billing → Customer portal so trial users can cancel anytime.
 
 Do **not** commit real Stripe secrets, `DATABASE_URL`, or `.env.local`.
 
@@ -185,6 +223,8 @@ User-generated content. Obey laws. No unsafe driving. Not affiliated with any LE
    - `MAPBOX_MONTHLY_CAP` (optional, default `95000`)
    - `MAPILLARY_ACCESS_TOKEN` (optional, server-only; enables street-level photos and coverage tiles)
    - `DATABASE_URL` (required at runtime; Neon pooled connection string)
+   - `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_VERIFY_SERVICE_SID` (optional; enables phone-verified invite rewards)
+   - `PHONE_HASH_SALT` (optional)
 7. Deploy. First load after idle may take ~1 minute (free tier sleep).
 
 Cutover from the Render disk is documented in [docs/NEON_CUTOVER.md](docs/NEON_CUTOVER.md). Keep the disk mounted for the first deploy so existing JSON can be imported. Do not commit `DATABASE_URL`.

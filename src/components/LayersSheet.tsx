@@ -490,8 +490,8 @@ export default function LayersSheet({
                 <div className="min-w-0 flex-1">
                   <p className="text-sm font-extrabold">Invite friends</p>
                   <p className="text-[12px] leading-snug text-zinc-400">
-                    Share your link. A friend&apos;s first ping gives you 7 days
-                    of Pro.
+                    Share your link. After a friend&apos;s first ping and phone
+                    verification, you get 7 days of Pro.
                   </p>
                 </div>
               </div>
@@ -539,7 +539,7 @@ export default function LayersSheet({
                   onClick={onSubscribe}
                   className="mb-2 w-full rounded-2xl bg-brand-magenta px-3 py-3 text-left text-sm font-extrabold text-zinc-950"
                 >
-                  {subscribed ? "Keep Pro — $5.99/mo" : "Upgrade to Pro $5.99/mo"}
+                  {subscribed ? "Keep Pro — $5.99/mo" : "Start Pro trial"}
                 </button>
               )}
               <Link

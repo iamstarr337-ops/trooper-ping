@@ -13,6 +13,8 @@ import {
   resolveReporterIdentity,
 } from "@/lib/reporter";
 import { isTrustedReporter } from "@/lib/trustStore";
+import { phoneVerificationAvailable } from "@/lib/sms";
+import { trialOfferForCheckout } from "@/lib/trialCheckout";
 
 export async function GET() {
   const { deviceId, minted } = resolveDeviceId();
@@ -26,6 +28,19 @@ export async function GET() {
   const grantExpiresAt = growth.grantExpiresAt;
   const subscribed = access.stripeSubscribed || growth.grantActive;
   const identity = await resolveReporterIdentity({ deviceId, minted });
+  const smsAvailable = phoneVerificationAvailable();
+  const offer = await trialOfferForCheckout({
+    deviceId,
+    customerId: access.session?.customerId,
+    email: access.session?.email,
+  });
+  const inviteVerificationNeeded = Boolean(
+    smsAvailable &&
+      growth.referred &&
+      growth.firstPingAt &&
+      !growth.phoneVerified &&
+      growth.inviteRewardPending
+  );
 
   const res = NextResponse.json({
     subscribed,
@@ -41,6 +56,14 @@ export async function GET() {
     earlyReporterCap: EARLY_REPORTER_CAP,
     firstPingAt: growth.firstPingAt,
     trustedReporter: await isTrustedReporter(identity.reporterId),
+    phoneVerified: growth.phoneVerified,
+    phoneVerificationAvailable: smsAvailable,
+    inviteVerificationNeeded,
+    inviteRewardPending: growth.inviteRewardPending,
+    pendingInviteDays: growth.pendingInviteDays,
+    trialDays: offer.trialDays,
+    trialAlreadyUsed: offer.trialAlreadyUsed,
+    earlyReporterTrial: offer.earlyReporter,
   });
 
   attachDeviceCookie(res, deviceId, minted);
