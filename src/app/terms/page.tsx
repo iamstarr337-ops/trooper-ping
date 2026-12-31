@@ -87,11 +87,13 @@ export default function TermsPage() {
             billing dispute, please raise it with support first.
           </p>
           <p>
-            Promotional Pro access — including invite rewards and the first-100
-            reporters offer — is a time-limited courtesy, needs no card, is not
-            a paid subscription, and may change or end. Self-referrals and
-            duplicate claims may be denied. When a grant expires, access returns
-            to Lite unless a Stripe subscription is active.
+            New Pro trials require a card. The first 100 reporters can start a
+            30-day trial; otherwise the trial is 7 days. After the trial, Pro
+            bills $5.99/mo unless you cancel. Cancel anytime in Manage Billing.
+            One trial is allowed per card and per Stripe email. Invite rewards
+            add Pro time only after the invited friend verifies a phone number,
+            and each phone number can count once. Complimentary grants issued
+            before this change stay active until they expire.
           </p>
 
           <h3 className="text-zinc-100 font-semibold pt-2">Contact</h3>
