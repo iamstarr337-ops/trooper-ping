@@ -56,9 +56,31 @@ function tagText(block: string, tag: string): string {
   return match ? decodeXml(match[1] || "") : "";
 }
 
+const LOW_VALUE_SOURCE =
+  /\b(legacy|dignity memorial|tribute archive|funeral|obituar|pr newswire|business wire|globenewswire|ein presswire|accesswire|24-?7 press release|indeed|ziprecruiter|glassdoor|simplyhired|careerbuilder)\b/i;
+
+const LOW_VALUE_TITLE =
+  /\b(obituar(?:y|ies)|obits?|funeral|memorial service|press release|now hiring|job openings?|job listing|apply now)\b/i;
+
+function storyKey(title: string): string {
+  return title
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .replace(/\b(memphis|tennessee|tn)\b/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+export function isLowValueHeadline(title: string, source: string): boolean {
+  if (LOW_VALUE_SOURCE.test(source) || LOW_VALUE_TITLE.test(title)) return true;
+  if (/\bfuneral home\b/i.test(`${title} ${source}`)) return true;
+  return false;
+}
+
 function parseRss(xml: string): NewsHeadline[] {
   const items = Array.from(xml.matchAll(/<item>([\s\S]*?)<\/item>/gi));
   const out: NewsHeadline[] = [];
+  const seen = new Set<string>();
   for (const item of items) {
     const block = item[1] || "";
     const rawTitle = tagText(block, "title");
@@ -74,6 +96,10 @@ function parseRss(xml: string): NewsHeadline[] {
     } else if (split && source && rawTitle.endsWith(` - ${source}`)) {
       title = split[1].trim();
     }
+    if (isLowValueHeadline(`${rawTitle} ${title}`, source || sourceTag)) continue;
+    const key = storyKey(title);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
     const pub = tagText(block, "pubDate");
     const publishedAt = pub && !Number.isNaN(Date.parse(pub)) ? new Date(pub).toISOString() : null;
     out.push({
