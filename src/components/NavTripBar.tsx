@@ -59,7 +59,7 @@ export default function NavTripBar({
           type="button"
           onClick={onToggleChrome}
           aria-expanded={chromeOpen}
-          aria-label={chromeOpen ? "Hide map controls" : "Show Layers and Recenter"}
+          aria-label={chromeOpen ? "Hide map controls" : "Show Map & Alerts and Recenter"}
           className="mb-1 flex w-full items-center justify-center"
         >
           <span className="h-1.5 w-10 rounded-full bg-white/35" />
@@ -149,9 +149,9 @@ export default function NavTripBar({
             <button
               type="button"
               onClick={onOpenLayers}
-              className="rounded-2xl bg-white/10 px-2 py-2 text-[12px] font-extrabold"
+              className="whitespace-nowrap rounded-2xl bg-white/10 px-1.5 py-2 text-[11px] font-extrabold"
             >
-              Layers
+              Map & Alerts
             </button>
           </div>
         )}

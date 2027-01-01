@@ -76,7 +76,7 @@ import { useCompass } from "@/hooks/useCompass";
 import { usePostedSpeedLimit } from "@/hooks/usePostedSpeedLimit";
 import { useOverLimitWarning } from "@/hooks/useOverLimitWarning";
 import SpeedLimitSign from "./SpeedLimitSign";
-import { Layers, LocateFixed } from "lucide-react";
+import { LocateFixed, SlidersHorizontal } from "lucide-react";
 import { useHeatmap } from "@/hooks/useHeatmap";
 import type { HeatmapFilter } from "@/lib/heatmapShared";
 import InviteFriendsCard from "./InviteFriendsCard";
@@ -1832,15 +1832,15 @@ export default function TrooperPingApp() {
               )}
               <button
                 type="button"
-                aria-label="Layers"
+                aria-label="Map & Alerts"
                 onClick={() => {
                   setSearchOpen(false);
                   setLayersOpen(true);
                 }}
-                className="tp-glass pointer-events-auto flex items-center gap-1.5 rounded-full px-3 py-2 text-[12px] font-extrabold shadow-lg"
+                className="tp-glass pointer-events-auto flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-2 text-[11px] font-extrabold shadow-lg"
               >
-                <Layers size={16} strokeWidth={2} aria-hidden />
-                Layers
+                <SlidersHorizontal size={16} strokeWidth={2} aria-hidden />
+                Map & Alerts
                 {showCameras && visibleCameras.length > 0 && (
                   <span className="rounded-full bg-brand-teal px-1.5 text-[10px] font-black text-zinc-950">
                     {visibleCameras.length > 99 ? "99+" : visibleCameras.length}
