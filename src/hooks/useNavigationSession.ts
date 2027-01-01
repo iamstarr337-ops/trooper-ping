@@ -2,6 +2,11 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { distanceKm } from "@/lib/geo";
+import { metersBetween } from "@/lib/gpsSpeed";
+import {
+  isInsideArrivalRadius,
+  shouldAutoArrive,
+} from "@/lib/navArrival";
 import {
   cancelNavigationSpeech,
   speakNavigation,
@@ -125,6 +130,8 @@ interface UseNavigationSessionArgs {
   speedMps: number | null;
   /** Parent reads this from GPS callbacks that run between renders. */
   phaseRef: { current: NavPhase };
+  /** Fired after a confirmed arrival, before the trip is cleared. */
+  onArrived?: () => void;
 }
 
 export function useNavigationSession({
@@ -133,6 +140,7 @@ export function useNavigationSession({
   accuracyM,
   speedMps,
   phaseRef,
+  onArrived,
 }: UseNavigationSessionArgs) {
   const [phase, setPhaseState] = useState<NavPhase>("idle");
   const [destination, setDestination] = useState<NavDestination | null>(null);
@@ -150,6 +158,7 @@ export function useNavigationSession({
   const [provider, setProvider] = useState<NavProvider>("osrm");
   const [trafficAware, setTrafficAware] = useState(false);
   const [fromCache, setFromCache] = useState(false);
+  const [routeFetchFailed, setRouteFetchFailed] = useState(false);
 
   const userPosRef = useRef(userPos);
   const mapCenterRef = useRef(mapCenter);
@@ -163,6 +172,9 @@ export function useNavigationSession({
   const offCount = useRef(0);
   const spoken = useRef<Set<string>>(new Set());
   const arrivedSpoken = useRef(false);
+  const arriveHits = useRef(0);
+  const onArrivedRef = useRef(onArrived);
+  onArrivedRef.current = onArrived;
   const seenFix = useRef<{ lat: number; lng: number } | null>(null);
   const speedRef = useRef(speedMps);
   speedRef.current = speedMps;
@@ -226,6 +238,7 @@ export function useNavigationSession({
         setProvider(next.provider);
         setTrafficAware(next.trafficAware);
         setFromCache(Boolean(next.fromCache));
+        setRouteFetchFailed(Boolean(next.fromCache));
         setSelectedId((prev) => {
           if (mode === "reroute") return next.routes[0]?.id ?? null;
           if (prev && next.routes.some((route) => route.id === prev)) return prev;
@@ -240,6 +253,7 @@ export function useNavigationSession({
           err instanceof Error
             ? err.message
             : "Driving directions are temporarily unavailable.";
+        setRouteFetchFailed(true);
         if (mode === "preview") {
           setRoutes([]);
           setSelectedId(null);
@@ -263,12 +277,40 @@ export function useNavigationSession({
       setStepsOpen(false);
       setRerouting(false);
       arrivedSpoken.current = false;
+      arriveHits.current = 0;
       const gps = userPosRef.current;
       setOriginApproximate(!gps);
       await load(gps || mapCenterRef.current, dest, "preview");
     },
     [load, setPhase]
   );
+
+  const refreshLiveRoute = useCallback(async (): Promise<boolean> => {
+    const dest = destinationRef.current;
+    const gps = userPosRef.current || mapCenterRef.current;
+    if (!dest) return false;
+    try {
+      const next = await fetchNavRoutes(gps, dest);
+      if (next.fromCache) {
+        setFromCache(true);
+        setRouteFetchFailed(true);
+        return false;
+      }
+      setRoutes(next.routes);
+      setProvider(next.provider);
+      setTrafficAware(next.trafficAware);
+      setFromCache(false);
+      setRouteFetchFailed(false);
+      setSelectedId((prev) => {
+        if (prev && next.routes.some((route) => route.id === prev)) return prev;
+        return next.routes[0]?.id ?? null;
+      });
+      return true;
+    } catch {
+      setRouteFetchFailed(true);
+      return false;
+    }
+  }, []);
 
   const restoreSavedTrip = useCallback(
     (trip: {
@@ -278,18 +320,21 @@ export function useNavigationSession({
       trafficAware: boolean;
       navigating: boolean;
     }) => {
+      destinationRef.current = trip.destination;
       setDestination(trip.destination);
       setRoutes([trip.route]);
       setSelectedId(trip.route.id);
       setProvider(trip.provider);
       setTrafficAware(trip.trafficAware);
       setFromCache(true);
+      setRouteFetchFailed(false);
       setError(null);
       setLoading(false);
       setOverviewState(false);
       setStepsOpen(false);
       spoken.current = new Set();
       arrivedSpoken.current = false;
+      arriveHits.current = 0;
       offCount.current = 0;
       setPhase(trip.navigating ? "navigating" : "preview");
       bumpFit();
@@ -297,9 +342,9 @@ export function useNavigationSession({
     [bumpFit, setPhase]
   );
 
-  const close = useCallback(() => {
+  const close = useCallback((opts?: { cancelSpeech?: boolean }) => {
     loadSeq.current += 1;
-    cancelNavigationSpeech();
+    if (opts?.cancelSpeech !== false) cancelNavigationSpeech();
     setPhase("idle");
     setDestination(null);
     setRoutes([]);
@@ -313,8 +358,10 @@ export function useNavigationSession({
     setProvider("osrm");
     setTrafficAware(false);
     setFromCache(false);
+    setRouteFetchFailed(false);
     spoken.current = new Set();
     arrivedSpoken.current = false;
+    arriveHits.current = 0;
     offCount.current = 0;
   }, [setPhase]);
 
@@ -326,6 +373,7 @@ export function useNavigationSession({
     setStepsOpen(false);
     spoken.current = new Set();
     arrivedSpoken.current = false;
+    arriveHits.current = 0;
     offCount.current = 0;
     lastRerouteAt.current = 0;
     setNowMs(Date.now());
@@ -340,6 +388,7 @@ export function useNavigationSession({
       setStepsOpen(false);
       setRerouting(false);
       arrivedSpoken.current = false;
+      arriveHits.current = 0;
       setOriginApproximate(false);
       setLoading(true);
       setError(null);
@@ -351,6 +400,7 @@ export function useNavigationSession({
         setProvider(next.provider);
         setTrafficAware(next.trafficAware);
         setFromCache(Boolean(next.fromCache));
+        setRouteFetchFailed(Boolean(next.fromCache));
         setSelectedId(next.routes[0]?.id ?? null);
         spoken.current = new Set();
         offCount.current = 0;
@@ -430,13 +480,10 @@ export function useNavigationSession({
 
   useEffect(() => {
     if (phase !== "navigating" || !userPos || !selectedRoute) return;
-    if (
+    const sameFix =
       seenFix.current &&
       seenFix.current.lat === userPos.lat &&
-      seenFix.current.lng === userPos.lng
-    ) {
-      return;
-    }
+      seenFix.current.lng === userPos.lng;
     seenFix.current = userPos;
     const snapshot = evaluateNavProgress(
       userPos,
@@ -444,12 +491,53 @@ export function useNavigationSession({
       Date.now(),
       speedRef.current
     );
+    const dest = destinationRef.current;
+    const destMeters = dest
+      ? metersBetween(userPos.lat, userPos.lng, dest.lat, dest.lng)
+      : Infinity;
+    const lastStep = selectedRoute.steps[selectedRoute.steps.length - 1];
+    const pastFinalStep =
+      snapshot.step?.maneuverType === "arrive" ||
+      snapshot.stepIndex >= selectedRoute.steps.length - 1 ||
+      (lastStep?.maneuverType === "arrive" &&
+        snapshot.distanceToManeuverMeters <= 60);
+    const arrivalFix = {
+      destMeters,
+      remainingMeters: snapshot.remainingMeters,
+      pastFinalStep: Boolean(pastFinalStep),
+    };
+    if (isInsideArrivalRadius(arrivalFix)) {
+      arriveHits.current += 1;
+      if (
+        shouldAutoArrive({
+          ...arrivalFix,
+          consecutiveInside: arriveHits.current,
+        })
+      ) {
+        if (!arrivedSpoken.current) {
+          arrivedSpoken.current = true;
+          if (voiceOnRef.current) speakNavigation("You have arrived");
+        }
+        onArrivedRef.current?.();
+        setPhase("arrived");
+        setOverviewState(false);
+        return;
+      }
+      return;
+    }
+    arriveHits.current = 0;
+    if (sameFix) return;
+
     if (snapshot.arrived) {
-      setPhase("arrived");
-      setOverviewState(false);
-      if (!arrivedSpoken.current) {
-        arrivedSpoken.current = true;
-        if (voiceOnRef.current) speakNavigation("You have arrived");
+      arriveHits.current += 1;
+      if (arriveHits.current >= 2) {
+        if (!arrivedSpoken.current) {
+          arrivedSpoken.current = true;
+          if (voiceOnRef.current) speakNavigation("You have arrived");
+        }
+        onArrivedRef.current?.();
+        setPhase("arrived");
+        setOverviewState(false);
       }
       return;
     }
@@ -461,7 +549,6 @@ export function useNavigationSession({
     const accuracy = accuracyRef.current;
     if (accuracy != null && accuracy > 65) return;
     offCount.current += 1;
-    const dest = destinationRef.current;
     const due = Date.now() - lastRerouteAt.current >= REROUTE_MIN_MS;
     if (offCount.current < 2 || !due || !dest || rerouteInFlight.current) return;
     if (isBrowserOffline()) return;
@@ -544,6 +631,7 @@ export function useNavigationSession({
     provider,
     trafficAware,
     fromCache,
+    routeFetchFailed,
     previewTo,
     close,
     start,
@@ -553,5 +641,6 @@ export function useNavigationSession({
     setOverview,
     toggleSteps,
     restoreSavedTrip,
+    refreshLiveRoute,
   };
 }

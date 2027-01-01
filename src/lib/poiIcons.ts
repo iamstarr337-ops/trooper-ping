@@ -611,7 +611,7 @@ export function queryPoiAtPoint(
       )
     )
     .sort(
-      (a, b) =>
+      (a: MapGeoJSONFeature, b: MapGeoJSONFeature) =>
         layerStackIndex(map, b.layer?.id) - layerStackIndex(map, a.layer?.id)
     );
   return hits.find((feature) => poiFeatureName(feature)) ?? hits[0] ?? null;

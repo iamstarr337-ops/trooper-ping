@@ -6,6 +6,7 @@ import {
   ROAD_ALERT_CORRIDOR_METERS,
   type RoadAlertsResponse,
 } from "@/lib/roadAlertTypes";
+import { isRoadAlertExpired } from "@/lib/roadAlertExpiry";
 
 interface CacheEntry {
   payload: RoadAlertsResponse;
@@ -35,7 +36,11 @@ export async function lookupRoadAlerts(
   const key = cacheKey(area);
   const hit = cache.get(key);
   if (hit && hit.exp > Date.now()) {
-    return { ...hit.payload, cached: true };
+    return {
+      ...hit.payload,
+      cached: true,
+      alerts: hit.payload.alerts.filter((alert) => !isRoadAlertExpired(alert)),
+    };
   }
   const pending = inflight.get(key);
   if (pending) return pending;
@@ -45,7 +50,10 @@ export async function lookupRoadAlerts(
       fetchProviderAlerts(area),
       fetchCorridorWeatherAlerts(area),
     ]);
-    const alerts = filterAlertsToArea([...feeds.alerts, ...weather], area);
+    const alerts = filterAlertsToArea(
+      [...feeds.alerts, ...weather].filter((alert) => !isRoadAlertExpired(alert)),
+      area
+    );
     const payload: RoadAlertsResponse = {
       alerts,
       providers: feeds.providers,

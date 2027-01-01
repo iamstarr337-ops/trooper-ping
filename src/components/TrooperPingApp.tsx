@@ -91,9 +91,18 @@ import { useOfflineNav } from "@/hooks/useOfflineNav";
 import OfflineBanner from "./OfflineBanner";
 import {
   clearActiveTrip,
+  markActiveTripEnded,
   readRecentPings,
   saveRecentPings,
+  touchActiveTrip,
 } from "@/lib/offlineStore";
+import {
+  ARRIVED_HOLD_MS,
+  shouldRestoreTrip,
+  waitForLocation,
+} from "@/lib/navArrival";
+import { isBrowserOffline } from "@/lib/offlineStore";
+import { shouldShowSavedRouteToast } from "@/lib/savedRouteToast";
 import { useLocalNews } from "@/hooks/useLocalNews";
 import { useStopped } from "@/hooks/useStopped";
 import {
@@ -551,6 +560,8 @@ export default function TrooperPingApp() {
     pings: alertPings,
   });
   const heatmap = useHeatmap(heatmapEnabled, heatmapFilter);
+  const persistGenRef = useRef(0);
+  const arrivedEndRef = useRef(false);
 
   const nav = useNavigationSession({
     userPos,
@@ -558,6 +569,10 @@ export default function TrooperPingApp() {
     accuracyM: speedAccuracyM,
     speedMps: speedMph != null ? speedMph / 2.23693629 : null,
     phaseRef: navPhaseRef,
+    onArrived: () => {
+      arrivedEndRef.current = true;
+      showToast("You've arrived");
+    },
   });
   const navLive = nav.phase === "navigating" || nav.phase === "arrived";
   const navOpen = nav.phase !== "idle";
@@ -565,13 +580,69 @@ export default function TrooperPingApp() {
   const persistTrip = offlineNav.persistTrip;
   const cacheRouteTiles = offlineNav.cacheRouteTiles;
   const restoreTrip = offlineNav.restoreTrip;
+  const acceptRestoredTrip = offlineNav.acceptRestoredTrip;
   const restoreSavedTrip = nav.restoreSavedTrip;
+  const refreshLiveRoute = nav.refreshLiveRoute;
   const closeNav = nav.close;
+  const markLiveRoute = offlineNav.markLiveRoute;
+
+  const discardSavedTrip = useCallback(async (arrived = false) => {
+    persistGenRef.current += 1;
+    await markActiveTripEnded(arrived);
+    await clearActiveTrip();
+  }, []);
+
+  const finishingTripRef = useRef(false);
+  const finishNavTrip = useCallback(
+    async (arrived = false) => {
+      if (finishingTripRef.current) return;
+      finishingTripRef.current = true;
+      try {
+        await discardSavedTrip(arrived);
+        closeNav();
+        offlineNav.setUsingSavedRoute(false);
+        offlineNav.setOfflineReady(false);
+      } finally {
+        finishingTripRef.current = false;
+      }
+    },
+    [closeNav, discardSavedTrip, offlineNav]
+  );
 
   useEffect(() => {
     let cancelled = false;
-    void restoreTrip().then((trip) => {
+    void (async () => {
+      const trip = await restoreTrip();
       if (cancelled || !trip) return;
+      if (
+        !shouldRestoreTrip({
+          savedAt: trip.savedAt,
+          lastActiveAt: trip.lastActiveAt,
+          ended: trip.ended,
+          arrived: trip.arrived,
+          destination: trip.destination,
+          remainingMeters: trip.remainingMeters,
+        })
+      ) {
+        await discardSavedTrip(Boolean(trip.arrived));
+        return;
+      }
+      const pos = await waitForLocation(() => userPosRef.current);
+      if (cancelled) return;
+      if (
+        !shouldRestoreTrip({
+          savedAt: trip.savedAt,
+          lastActiveAt: trip.lastActiveAt,
+          ended: trip.ended,
+          arrived: trip.arrived,
+          destination: trip.destination,
+          remainingMeters: trip.remainingMeters,
+          currentPos: pos,
+        })
+      ) {
+        await discardSavedTrip(true);
+        return;
+      }
       if (!offlineNav.offline && !trip.navigating) return;
       restoreSavedTrip({
         destination: trip.destination,
@@ -580,7 +651,16 @@ export default function TrooperPingApp() {
         trafficAware: trip.trafficAware,
         navigating: trip.navigating,
       });
-    });
+      if (!isBrowserOffline()) {
+        const refreshed = await refreshLiveRoute();
+        if (cancelled) return;
+        if (refreshed) {
+          markLiveRoute();
+          return;
+        }
+      }
+      acceptRestoredTrip();
+    })();
     return () => {
       cancelled = true;
     };
@@ -596,13 +676,18 @@ export default function TrooperPingApp() {
   useEffect(() => {
     if (!nav.destination || !nav.selectedRoute) return;
     if (nav.phase === "idle") return;
+    const gen = persistGenRef.current;
     void persistTrip({
       destination: nav.destination,
       origin: tripOrigin,
       route: nav.selectedRoute,
       provider: nav.provider,
       trafficAware: nav.trafficAware,
-      navigating: nav.phase === "navigating" || nav.phase === "arrived",
+      navigating: nav.phase === "navigating",
+      arrived: nav.phase === "arrived",
+      remainingMeters: nav.progress?.remainingMeters ?? null,
+    }).then(() => {
+      if (gen !== persistGenRef.current) void clearActiveTrip();
     });
     if (nav.phase === "navigating") {
       void cacheRouteTiles(nav.selectedRoute);
@@ -619,6 +704,14 @@ export default function TrooperPingApp() {
     cacheRouteTiles,
   ]);
 
+  useEffect(() => {
+    if (nav.phase !== "navigating") return;
+    const id = window.setInterval(() => {
+      void touchActiveTrip();
+    }, 30_000);
+    return () => window.clearInterval(id);
+  }, [nav.phase]);
+
   const hadTripRef = useRef(false);
   const setOfflineReady = offlineNav.setOfflineReady;
   const setUsingSavedRoute = offlineNav.setUsingSavedRoute;
@@ -629,10 +722,22 @@ export default function TrooperPingApp() {
     }
     if (!hadTripRef.current) return;
     hadTripRef.current = false;
-    void clearActiveTrip();
+    const arrived = arrivedEndRef.current;
+    arrivedEndRef.current = false;
+    void discardSavedTrip(arrived);
     setOfflineReady(false);
     setUsingSavedRoute(false);
-  }, [nav.phase, setOfflineReady, setUsingSavedRoute]);
+  }, [nav.phase, discardSavedTrip, setOfflineReady, setUsingSavedRoute]);
+
+  const finishNavTripRef = useRef(finishNavTrip);
+  finishNavTripRef.current = finishNavTrip;
+  useEffect(() => {
+    if (nav.phase !== "arrived") return;
+    const id = window.setTimeout(() => {
+      void finishNavTripRef.current(true);
+    }, ARRIVED_HOLD_MS);
+    return () => window.clearTimeout(id);
+  }, [nav.phase]);
   navLiveRef.current = navLive;
   useScreenWakeLock(nav.phase === "navigating");
   const postedLimitMph = usePostedSpeedLimit({
@@ -658,15 +763,26 @@ export default function TrooperPingApp() {
         ? { lat: nav.destination.lat, lng: nav.destination.lng }
         : null,
   });
+  const driving =
+    nav.phase === "navigating" &&
+    !stopped &&
+    speedMph != null &&
+    speedMph >= 5 &&
+    Boolean(nav.selectedRoute);
   const roadAlerts = useRoadAlerts({
-    enabled: Boolean(userPos) && !pinDrop,
+    enabled: Boolean(userPos) && !pinDrop && driving,
     origin: userPos,
     destination:
-      nav.destination && (nav.phase === "navigating" || nav.phase === "preview")
+      nav.destination && nav.phase === "navigating"
         ? { lat: nav.destination.lat, lng: nav.destination.lng }
         : null,
     route: nav.selectedRoute?.geometry.coordinates ?? null,
     blocked: Boolean(proximity.banner) || newsOpen,
+    driving,
+    phase: nav.phase,
+    speedMph,
+    stopped,
+    headingDeg: travelHeading,
   });
 
   useEffect(() => {
@@ -1675,7 +1791,12 @@ export default function TrooperPingApp() {
         <div className="pointer-events-none absolute inset-x-0 z-40 flex justify-center" style={{ top: "calc(var(--tp-safe-top) + 52px)" }}>
           <OfflineBanner
             offline={offlineNav.offline}
-            usingSavedRoute={offlineNav.usingSavedRoute || nav.fromCache}
+            usingSavedRoute={shouldShowSavedRouteToast({
+              online: !offlineNav.offline,
+              fetchFailed: nav.routeFetchFailed,
+              arrived: nav.phase === "arrived",
+              usingSavedRoute: offlineNav.usingSavedRoute || nav.fromCache,
+            })}
             offlineReady={false}
             updateReady={offlineNav.updateReady}
             onReloadUpdate={offlineNav.reloadUpdate}
@@ -1701,7 +1822,12 @@ export default function TrooperPingApp() {
           <div className="pt-2">
             <OfflineBanner
               offline={offlineNav.offline}
-              usingSavedRoute={offlineNav.usingSavedRoute || nav.fromCache}
+              usingSavedRoute={shouldShowSavedRouteToast({
+                online: !offlineNav.offline,
+                fetchFailed: nav.routeFetchFailed,
+                arrived: nav.phase === "arrived",
+                usingSavedRoute: offlineNav.usingSavedRoute || nav.fromCache,
+              })}
               offlineReady={offlineNav.offlineReady}
               updateReady={offlineNav.updateReady}
               onReloadUpdate={offlineNav.reloadUpdate}
@@ -1718,7 +1844,7 @@ export default function TrooperPingApp() {
               />
             </div>
           )}
-          {roadAlerts.alert && !proximity.banner && (
+          {roadAlerts.alert && !proximity.banner && nav.phase === "navigating" && (
             <RoadAlertBanner
               inline
               alert={roadAlerts.alert}
@@ -1728,15 +1854,6 @@ export default function TrooperPingApp() {
             />
           )}
         </div>
-      )}
-
-      {roadAlerts.alert && !navLive && !proximity.banner && !pinDrop && (
-        <RoadAlertBanner
-          alert={roadAlerts.alert}
-          voiceEnabled={roadAlerts.voiceEnabled}
-          onToggleVoice={roadAlerts.toggleVoice}
-          onDismiss={roadAlerts.dismiss}
-        />
       )}
 
       {heatmapEnabled && heatmap.sparse && !pinDrop && !layersOpen && (
@@ -2030,8 +2147,7 @@ export default function TrooperPingApp() {
           }}
           offlineReady={offlineNav.offlineReady}
           onClose={() => {
-            closeNav();
-            void clearActiveTrip();
+            void finishNavTrip();
           }}
           onEnableGps={requestLiveGps}
         />
@@ -2070,8 +2186,12 @@ export default function TrooperPingApp() {
             setLayersOpen(true);
           }}
           onReport={openReport}
-          onEnd={nav.close}
-          onDone={nav.close}
+          onEnd={() => {
+            void finishNavTrip();
+          }}
+          onDone={() => {
+            void finishNavTrip(true);
+          }}
         />
       )}
 

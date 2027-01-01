@@ -84,6 +84,12 @@ async function fetchPointAlerts(lat: number, lng: number): Promise<RawRoadAlert[
           lng: center.lng,
           source: "National Weather Service",
           sourceUrl: "https://www.weather.gov/",
+          endsAt:
+            typeof props.ends === "string"
+              ? props.ends
+              : typeof props.expires === "string"
+                ? props.expires
+                : null,
         });
         if (alerts.length >= 4) break;
       }

@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import { encodeRouteParam } from "@/lib/roadAlertGeo";
 import type { RoadAlert, RoadAlertsResponse } from "@/lib/roadAlertTypes";
 import { readRecentAlerts, saveRecentAlerts } from "@/lib/offlineStore";
+import { isRoadAlertExpired } from "@/lib/roadAlertExpiry";
+import { shouldPopRoadAlert } from "@/lib/roadAlertPopup";
 
 const POLL_MS = 60_000;
 const SHOW_MS = 12_000;
@@ -60,14 +62,19 @@ async function fetchAlerts(opts: {
   try {
     const res = await fetch(`/api/road-alerts?${params.toString()}`);
     if (!res.ok) {
-      return (await readRecentAlerts()) || [];
+      return ((await readRecentAlerts()) || []).filter(
+        (alert) => !isRoadAlertExpired(alert)
+      );
     }
     const data = (await res.json()) as RoadAlertsResponse;
     const alerts = Array.isArray(data.alerts) ? data.alerts : [];
-    void saveRecentAlerts(alerts);
-    return alerts;
+    const live = alerts.filter((alert) => !isRoadAlertExpired(alert));
+    void saveRecentAlerts(live);
+    return live;
   } catch {
-    return (await readRecentAlerts()) || [];
+    return ((await readRecentAlerts()) || []).filter(
+      (alert) => !isRoadAlertExpired(alert)
+    );
   }
 }
 
@@ -77,6 +84,11 @@ export function useRoadAlerts(opts: {
   destination: { lat: number; lng: number } | null;
   route: [number, number][] | null;
   blocked: boolean;
+  driving: boolean;
+  phase: "idle" | "preview" | "navigating" | "arrived";
+  speedMph: number | null;
+  stopped: boolean;
+  headingDeg: number | null;
 }) {
   const [alert, setAlert] = useState<RoadAlert | null>(null);
   const [voiceEnabled, setVoiceEnabled] = useState(false);
@@ -87,9 +99,11 @@ export function useRoadAlerts(opts: {
   const originRef = useRef(opts.origin);
   const destRef = useRef(opts.destination);
   const routeRef = useRef(opts.route);
+  const popupRef = useRef(opts);
   originRef.current = opts.origin;
   destRef.current = opts.destination;
   routeRef.current = opts.route;
+  popupRef.current = opts;
   voiceRef.current = voiceEnabled;
   const routeKey =
     opts.route && opts.route.length >= 2 ? encodeRouteParam(opts.route) : "";
@@ -117,7 +131,19 @@ export function useRoadAlerts(opts: {
         route: routeRef.current || undefined,
       });
       if (cancelled) return;
-      const fresh = next.filter((item) => !seenRef.current.has(item.id));
+      const popup = popupRef.current;
+      const fresh = next.filter(
+        (item) =>
+          shouldPopRoadAlert({
+            phase: popup.phase,
+            speedMph: popup.speedMph,
+            stopped: popup.stopped,
+            driver: originRef.current,
+            headingDeg: popup.headingDeg,
+            route: routeRef.current,
+            alert: item,
+          }) && !seenRef.current.has(item.id)
+      );
       queueRef.current = [...queueRef.current, ...fresh].filter(
         (item, index, all) => all.findIndex((row) => row.id === item.id) === index
       );
@@ -141,7 +167,10 @@ export function useRoadAlerts(opts: {
   ]);
 
   useEffect(() => {
-    if (!opts.enabled || opts.blocked) return;
+    if (!opts.enabled || opts.blocked || !opts.driving) {
+      setAlert(null);
+      return;
+    }
     const tick = () => {
       if (alert) return;
       if (Date.now() - lastShownAt.current < MIN_GAP_MS) return;
@@ -164,7 +193,7 @@ export function useRoadAlerts(opts: {
     tick();
     const id = window.setInterval(tick, 1000);
     return () => window.clearInterval(id);
-  }, [opts.enabled, opts.blocked, alert]);
+  }, [opts.enabled, opts.blocked, opts.driving, alert]);
 
   useEffect(() => {
     if (!alert) return;
