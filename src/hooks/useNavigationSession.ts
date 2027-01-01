@@ -158,6 +158,7 @@ export function useNavigationSession({
   const [provider, setProvider] = useState<NavProvider>("osrm");
   const [trafficAware, setTrafficAware] = useState(false);
   const [fromCache, setFromCache] = useState(false);
+  const [routeFetchFailed, setRouteFetchFailed] = useState(false);
 
   const userPosRef = useRef(userPos);
   const mapCenterRef = useRef(mapCenter);
@@ -237,6 +238,7 @@ export function useNavigationSession({
         setProvider(next.provider);
         setTrafficAware(next.trafficAware);
         setFromCache(Boolean(next.fromCache));
+        setRouteFetchFailed(Boolean(next.fromCache));
         setSelectedId((prev) => {
           if (mode === "reroute") return next.routes[0]?.id ?? null;
           if (prev && next.routes.some((route) => route.id === prev)) return prev;
@@ -251,6 +253,7 @@ export function useNavigationSession({
           err instanceof Error
             ? err.message
             : "Driving directions are temporarily unavailable.";
+        setRouteFetchFailed(true);
         if (mode === "preview") {
           setRoutes([]);
           setSelectedId(null);
@@ -290,18 +293,21 @@ export function useNavigationSession({
       const next = await fetchNavRoutes(gps, dest);
       if (next.fromCache) {
         setFromCache(true);
+        setRouteFetchFailed(true);
         return false;
       }
       setRoutes(next.routes);
       setProvider(next.provider);
       setTrafficAware(next.trafficAware);
       setFromCache(false);
+      setRouteFetchFailed(false);
       setSelectedId((prev) => {
         if (prev && next.routes.some((route) => route.id === prev)) return prev;
         return next.routes[0]?.id ?? null;
       });
       return true;
     } catch {
+      setRouteFetchFailed(true);
       return false;
     }
   }, []);
@@ -321,6 +327,7 @@ export function useNavigationSession({
       setProvider(trip.provider);
       setTrafficAware(trip.trafficAware);
       setFromCache(true);
+      setRouteFetchFailed(false);
       setError(null);
       setLoading(false);
       setOverviewState(false);
@@ -351,6 +358,7 @@ export function useNavigationSession({
     setProvider("osrm");
     setTrafficAware(false);
     setFromCache(false);
+    setRouteFetchFailed(false);
     spoken.current = new Set();
     arrivedSpoken.current = false;
     arriveHits.current = 0;
@@ -392,6 +400,7 @@ export function useNavigationSession({
         setProvider(next.provider);
         setTrafficAware(next.trafficAware);
         setFromCache(Boolean(next.fromCache));
+        setRouteFetchFailed(Boolean(next.fromCache));
         setSelectedId(next.routes[0]?.id ?? null);
         spoken.current = new Set();
         offCount.current = 0;
@@ -622,6 +631,7 @@ export function useNavigationSession({
     provider,
     trafficAware,
     fromCache,
+    routeFetchFailed,
     previewTo,
     close,
     start,

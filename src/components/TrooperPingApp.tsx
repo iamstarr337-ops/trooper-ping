@@ -102,6 +102,7 @@ import {
   waitForLocation,
 } from "@/lib/navArrival";
 import { isBrowserOffline } from "@/lib/offlineStore";
+import { shouldShowSavedRouteToast } from "@/lib/savedRouteToast";
 import { useLocalNews } from "@/hooks/useLocalNews";
 import { useStopped } from "@/hooks/useStopped";
 import {
@@ -763,7 +764,11 @@ export default function TrooperPingApp() {
         : null,
   });
   const driving =
-    nav.phase === "navigating" && speedMph != null && speedMph >= 5;
+    nav.phase === "navigating" &&
+    !stopped &&
+    speedMph != null &&
+    speedMph >= 5 &&
+    Boolean(nav.selectedRoute);
   const roadAlerts = useRoadAlerts({
     enabled: Boolean(userPos) && !pinDrop && driving,
     origin: userPos,
@@ -774,6 +779,10 @@ export default function TrooperPingApp() {
     route: nav.selectedRoute?.geometry.coordinates ?? null,
     blocked: Boolean(proximity.banner) || newsOpen,
     driving,
+    phase: nav.phase,
+    speedMph,
+    stopped,
+    headingDeg: travelHeading,
   });
 
   useEffect(() => {
@@ -1782,10 +1791,12 @@ export default function TrooperPingApp() {
         <div className="pointer-events-none absolute inset-x-0 z-40 flex justify-center" style={{ top: "calc(var(--tp-safe-top) + 52px)" }}>
           <OfflineBanner
             offline={offlineNav.offline}
-            usingSavedRoute={
-              (offlineNav.usingSavedRoute || nav.fromCache) &&
-              (offlineNav.offline || nav.fromCache)
-            }
+            usingSavedRoute={shouldShowSavedRouteToast({
+              online: !offlineNav.offline,
+              fetchFailed: nav.routeFetchFailed,
+              arrived: nav.phase === "arrived",
+              usingSavedRoute: offlineNav.usingSavedRoute || nav.fromCache,
+            })}
             offlineReady={false}
             updateReady={offlineNav.updateReady}
             onReloadUpdate={offlineNav.reloadUpdate}
@@ -1811,11 +1822,12 @@ export default function TrooperPingApp() {
           <div className="pt-2">
             <OfflineBanner
               offline={offlineNav.offline}
-              usingSavedRoute={
-                nav.phase !== "arrived" &&
-                (offlineNav.usingSavedRoute || nav.fromCache) &&
-                (offlineNav.offline || nav.fromCache)
-              }
+              usingSavedRoute={shouldShowSavedRouteToast({
+                online: !offlineNav.offline,
+                fetchFailed: nav.routeFetchFailed,
+                arrived: nav.phase === "arrived",
+                usingSavedRoute: offlineNav.usingSavedRoute || nav.fromCache,
+              })}
               offlineReady={offlineNav.offlineReady}
               updateReady={offlineNav.updateReady}
               onReloadUpdate={offlineNav.reloadUpdate}

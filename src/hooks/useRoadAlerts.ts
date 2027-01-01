@@ -5,14 +5,7 @@ import { encodeRouteParam } from "@/lib/roadAlertGeo";
 import type { RoadAlert, RoadAlertsResponse } from "@/lib/roadAlertTypes";
 import { readRecentAlerts, saveRecentAlerts } from "@/lib/offlineStore";
 import { isRoadAlertExpired } from "@/lib/roadAlertExpiry";
-
-const DRIVE_NEAR_KM = 1;
-
-function popupEligible(alert: RoadAlert): boolean {
-  if (isRoadAlertExpired(alert)) return false;
-  if (alert.alongRoute) return true;
-  return alert.distanceKm <= DRIVE_NEAR_KM;
-}
+import { shouldPopRoadAlert } from "@/lib/roadAlertPopup";
 
 const POLL_MS = 60_000;
 const SHOW_MS = 12_000;
@@ -92,6 +85,10 @@ export function useRoadAlerts(opts: {
   route: [number, number][] | null;
   blocked: boolean;
   driving: boolean;
+  phase: "idle" | "preview" | "navigating" | "arrived";
+  speedMph: number | null;
+  stopped: boolean;
+  headingDeg: number | null;
 }) {
   const [alert, setAlert] = useState<RoadAlert | null>(null);
   const [voiceEnabled, setVoiceEnabled] = useState(false);
@@ -102,9 +99,11 @@ export function useRoadAlerts(opts: {
   const originRef = useRef(opts.origin);
   const destRef = useRef(opts.destination);
   const routeRef = useRef(opts.route);
+  const popupRef = useRef(opts);
   originRef.current = opts.origin;
   destRef.current = opts.destination;
   routeRef.current = opts.route;
+  popupRef.current = opts;
   voiceRef.current = voiceEnabled;
   const routeKey =
     opts.route && opts.route.length >= 2 ? encodeRouteParam(opts.route) : "";
@@ -132,8 +131,18 @@ export function useRoadAlerts(opts: {
         route: routeRef.current || undefined,
       });
       if (cancelled) return;
+      const popup = popupRef.current;
       const fresh = next.filter(
-        (item) => popupEligible(item) && !seenRef.current.has(item.id)
+        (item) =>
+          shouldPopRoadAlert({
+            phase: popup.phase,
+            speedMph: popup.speedMph,
+            stopped: popup.stopped,
+            driver: originRef.current,
+            headingDeg: popup.headingDeg,
+            route: routeRef.current,
+            alert: item,
+          }) && !seenRef.current.has(item.id)
       );
       queueRef.current = [...queueRef.current, ...fresh].filter(
         (item, index, all) => all.findIndex((row) => row.id === item.id) === index
