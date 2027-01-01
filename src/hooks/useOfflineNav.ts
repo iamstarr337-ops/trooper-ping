@@ -47,6 +47,8 @@ export function useOfflineNav() {
       provider: NavProvider;
       trafficAware: boolean;
       navigating: boolean;
+      arrived?: boolean;
+      remainingMeters?: number | null;
     }) => {
       try {
         await saveActiveTrip(opts);
@@ -95,12 +97,12 @@ export function useOfflineNav() {
   }, []);
 
   const restoreTrip = useCallback(async (): Promise<SavedTrip | null> => {
-    const trip = await readActiveTrip();
-    if (trip) {
-      setUsingSavedRoute(true);
-      setOfflineReady(true);
-    }
-    return trip;
+    return readActiveTrip();
+  }, []);
+
+  const acceptRestoredTrip = useCallback(() => {
+    setUsingSavedRoute(true);
+    setOfflineReady(true);
   }, []);
 
   const markLiveRoute = useCallback(() => {
@@ -119,6 +121,7 @@ export function useOfflineNav() {
     persistTrip,
     cacheRouteTiles,
     restoreTrip,
+    acceptRestoredTrip,
     markLiveRoute,
     setUsingSavedRoute,
     setOfflineReady,

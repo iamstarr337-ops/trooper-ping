@@ -4,6 +4,15 @@ import { useEffect, useRef, useState } from "react";
 import { encodeRouteParam } from "@/lib/roadAlertGeo";
 import type { RoadAlert, RoadAlertsResponse } from "@/lib/roadAlertTypes";
 import { readRecentAlerts, saveRecentAlerts } from "@/lib/offlineStore";
+import { isRoadAlertExpired } from "@/lib/roadAlertExpiry";
+
+const DRIVE_NEAR_KM = 1;
+
+function popupEligible(alert: RoadAlert): boolean {
+  if (isRoadAlertExpired(alert)) return false;
+  if (alert.alongRoute) return true;
+  return alert.distanceKm <= DRIVE_NEAR_KM;
+}
 
 const POLL_MS = 60_000;
 const SHOW_MS = 12_000;
@@ -60,14 +69,19 @@ async function fetchAlerts(opts: {
   try {
     const res = await fetch(`/api/road-alerts?${params.toString()}`);
     if (!res.ok) {
-      return (await readRecentAlerts()) || [];
+      return ((await readRecentAlerts()) || []).filter(
+        (alert) => !isRoadAlertExpired(alert)
+      );
     }
     const data = (await res.json()) as RoadAlertsResponse;
     const alerts = Array.isArray(data.alerts) ? data.alerts : [];
-    void saveRecentAlerts(alerts);
-    return alerts;
+    const live = alerts.filter((alert) => !isRoadAlertExpired(alert));
+    void saveRecentAlerts(live);
+    return live;
   } catch {
-    return (await readRecentAlerts()) || [];
+    return ((await readRecentAlerts()) || []).filter(
+      (alert) => !isRoadAlertExpired(alert)
+    );
   }
 }
 
@@ -77,6 +91,7 @@ export function useRoadAlerts(opts: {
   destination: { lat: number; lng: number } | null;
   route: [number, number][] | null;
   blocked: boolean;
+  driving: boolean;
 }) {
   const [alert, setAlert] = useState<RoadAlert | null>(null);
   const [voiceEnabled, setVoiceEnabled] = useState(false);
@@ -117,7 +132,9 @@ export function useRoadAlerts(opts: {
         route: routeRef.current || undefined,
       });
       if (cancelled) return;
-      const fresh = next.filter((item) => !seenRef.current.has(item.id));
+      const fresh = next.filter(
+        (item) => popupEligible(item) && !seenRef.current.has(item.id)
+      );
       queueRef.current = [...queueRef.current, ...fresh].filter(
         (item, index, all) => all.findIndex((row) => row.id === item.id) === index
       );
@@ -141,7 +158,10 @@ export function useRoadAlerts(opts: {
   ]);
 
   useEffect(() => {
-    if (!opts.enabled || opts.blocked) return;
+    if (!opts.enabled || opts.blocked || !opts.driving) {
+      setAlert(null);
+      return;
+    }
     const tick = () => {
       if (alert) return;
       if (Date.now() - lastShownAt.current < MIN_GAP_MS) return;
@@ -164,7 +184,7 @@ export function useRoadAlerts(opts: {
     tick();
     const id = window.setInterval(tick, 1000);
     return () => window.clearInterval(id);
-  }, [opts.enabled, opts.blocked, alert]);
+  }, [opts.enabled, opts.blocked, opts.driving, alert]);
 
   useEffect(() => {
     if (!alert) return;

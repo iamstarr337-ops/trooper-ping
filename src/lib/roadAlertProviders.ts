@@ -24,6 +24,7 @@ import type {
   RoadAlertKind,
   RoadAlertProviderStatus,
 } from "@/lib/roadAlertTypes";
+import { parseThroughDateMs } from "@/lib/roadAlertExpiry";
 import { boundsForState, statesIntersectingBounds } from "@/lib/usState";
 
 export const ROAD_ALERT_USER_AGENT =
@@ -78,12 +79,15 @@ function makeAlert(partial: {
   source: string;
   sourceUrl?: string | null;
   severe?: boolean;
+  endsAt?: string | null;
 }): RawRoadAlert | null {
   if (!Number.isFinite(partial.lat) || !Number.isFinite(partial.lng)) return null;
-  const detail = clipText(partial.detail, 180);
+  const rawDetail = partial.detail || "";
+  const detail = clipText(rawDetail, 180);
   if (!detail && !partial.title) return null;
   const kind = partial.kind || classifyKind(`${partial.title || ""} ${detail}`);
   const title = clipText(partial.title || titleForKind(kind), 48) || titleForKind(kind);
+  const throughMs = parseThroughDateMs(rawDetail) ?? parseThroughDateMs(partial.title);
   return {
     id: partial.id,
     kind,
@@ -95,6 +99,9 @@ function makeAlert(partial: {
     lng: partial.lng,
     source: partial.source,
     sourceUrl: partial.sourceUrl || null,
+    endsAt:
+      partial.endsAt ||
+      (throughMs != null ? new Date(throughMs).toISOString() : null),
   };
 }
 
@@ -118,6 +125,8 @@ interface TdotEvent {
   hasClosure?: boolean;
   isSevere?: boolean;
   locations?: TdotLocation[];
+  beginningDate?: string | null;
+  endingDate?: string | null;
 }
 
 async function fetchTdotEndpoint(path: string): Promise<RawRoadAlert[]> {
@@ -156,6 +165,7 @@ async function fetchTdotEndpoint(path: string): Promise<RawRoadAlert[]> {
       source: "TDOT SmartWay",
       sourceUrl: "https://smartway.tn.gov/",
       severe: Boolean(row.isSevere || row.hasClosure),
+      endsAt: row.endingDate || null,
     });
     if (alert) out.push(alert);
   }
@@ -269,6 +279,7 @@ async function fetchWzdxFeed(
       source,
       sourceUrl,
       severe: closed,
+      endsAt: props.end_date || null,
     });
     if (alert) out.push(alert);
   }

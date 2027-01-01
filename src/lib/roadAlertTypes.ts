@@ -23,6 +23,8 @@ export interface RoadAlert {
   sourceUrl: string | null;
   distanceKm: number;
   alongRoute: boolean;
+  /** Provider end time, ISO or epoch, when the feed reports one. */
+  endsAt?: string | null;
 }
 
 export interface RoadAlertProviderStatus {

@@ -19,13 +19,19 @@ export const ALERT_TTL_MS = 30 * 60 * 1000;
 export interface SavedTrip {
   id: string;
   savedAt: number;
+  lastActiveAt: number;
   destination: { lat: number; lng: number; name: string };
   origin: { lat: number; lng: number };
   route: NavRoute;
   provider: NavProvider;
   trafficAware: boolean;
   navigating: boolean;
+  ended?: boolean;
+  arrived?: boolean;
+  remainingMeters?: number | null;
 }
+
+const TRIP_STORAGE_KEYS = ["tp-active-trip", "tp-nav-trip", "tp-mapbox-trip"];
 
 interface Timed<T> {
   id: string;
@@ -102,23 +108,50 @@ function tripId(route: NavRoute, dest: { lat: number; lng: number }): string {
   ].join(":");
 }
 
-export async function saveActiveTrip(trip: Omit<SavedTrip, "id" | "savedAt">): Promise<SavedTrip> {
+function tripStamp(trip: SavedTrip): number {
+  return Math.max(trip.savedAt || 0, trip.lastActiveAt || 0);
+}
+
+function clearTripWebStorage(): void {
+  if (typeof window === "undefined") return;
+  for (const key of TRIP_STORAGE_KEYS) {
+    try {
+      window.localStorage.removeItem(key);
+    } catch {
+      /* private mode */
+    }
+    try {
+      window.sessionStorage.removeItem(key);
+    } catch {
+      /* private mode */
+    }
+  }
+}
+
+export async function saveActiveTrip(
+  trip: Omit<SavedTrip, "id" | "savedAt" | "lastActiveAt" | "ended"> & {
+    arrived?: boolean;
+  }
+): Promise<SavedTrip> {
+  const now = Date.now();
   const record: SavedTrip = {
     ...trip,
     id: tripId(trip.route, trip.destination),
-    savedAt: Date.now(),
+    savedAt: now,
+    lastActiveAt: now,
+    ended: false,
+    arrived: Boolean(trip.arrived),
   };
   await withStore(ROUTE_STORE, "readwrite", async (store) => {
     store.put(record);
     const all = (await reqToPromise(store.getAll())) as SavedTrip[];
-    const now = Date.now();
     const fresh = all
-      .filter((row) => now - row.savedAt <= ROUTE_TTL_MS)
-      .sort((a, b) => b.savedAt - a.savedAt);
+      .filter((row) => now - tripStamp(row) <= ROUTE_TTL_MS)
+      .sort((a, b) => tripStamp(b) - tripStamp(a));
     const keep = new Set(fresh.slice(0, MAX_SAVED_ROUTES).map((row) => row.id));
     keep.add(record.id);
     for (const row of all) {
-      if (!keep.has(row.id) || now - row.savedAt > ROUTE_TTL_MS) {
+      if (!keep.has(row.id) || now - tripStamp(row) > ROUTE_TTL_MS) {
         store.delete(row.id);
       }
     }
@@ -129,32 +162,80 @@ export async function saveActiveTrip(trip: Omit<SavedTrip, "id" | "savedAt">): P
   return record;
 }
 
+export async function touchActiveTrip(): Promise<void> {
+  try {
+    const trip = await readActiveTrip();
+    if (!trip || trip.ended || trip.arrived) return;
+    const next: SavedTrip = { ...trip, lastActiveAt: Date.now() };
+    await withStore(ROUTE_STORE, "readwrite", (store) => {
+      store.put(next);
+    });
+    await withStore(META_STORE, "readwrite", (store) => {
+      store.put({
+        id: "activeTrip",
+        savedAt: next.lastActiveAt,
+        payload: next.id,
+      });
+    });
+  } catch {
+    /* private mode */
+  }
+}
+
 export async function readActiveTrip(): Promise<SavedTrip | null> {
   try {
-    const meta = await withStore(META_STORE, "readonly", (store) =>
+    const meta = (await withStore(META_STORE, "readonly", (store) =>
       reqToPromise(store.get("activeTrip"))
-    ) as Timed<string> | undefined;
+    )) as Timed<string> | undefined;
     const id = meta?.payload;
-    const all = await withStore(ROUTE_STORE, "readonly", (store) =>
+    if (!id) return null;
+    const all = (await withStore(ROUTE_STORE, "readonly", (store) =>
       reqToPromise(store.getAll())
-    ) as SavedTrip[];
+    )) as SavedTrip[];
     const now = Date.now();
-    const fresh = all.filter((row) => now - row.savedAt <= ROUTE_TTL_MS);
-    if (id) {
-      const hit = fresh.find((row) => row.id === id);
-      if (hit) return hit;
-    }
-    fresh.sort((a, b) => b.savedAt - a.savedAt);
-    return fresh[0] ?? null;
+    const hit = all.find((row) => row.id === id);
+    if (!hit) return null;
+    if (now - tripStamp(hit) > ROUTE_TTL_MS) return null;
+    return hit;
   } catch {
     return null;
   }
 }
 
-export async function clearActiveTrip(): Promise<void> {
+export async function markActiveTripEnded(arrived = false): Promise<void> {
   try {
+    const trip = await readActiveTrip();
+    if (!trip) return;
+    const next: SavedTrip = {
+      ...trip,
+      ended: true,
+      arrived: arrived || Boolean(trip.arrived),
+      lastActiveAt: Date.now(),
+    };
+    await withStore(ROUTE_STORE, "readwrite", (store) => {
+      store.put(next);
+    });
+  } catch {
+    /* private mode */
+  }
+}
+
+export async function clearActiveTrip(): Promise<void> {
+  clearTripWebStorage();
+  try {
+    const meta = (await withStore(META_STORE, "readonly", (store) =>
+      reqToPromise(store.get("activeTrip"))
+    )) as Timed<string> | undefined;
+    const id = meta?.payload;
     await withStore(META_STORE, "readwrite", (store) => {
       store.delete("activeTrip");
+    });
+    await withStore(ROUTE_STORE, "readwrite", async (store) => {
+      if (id) store.delete(id);
+      const all = (await reqToPromise(store.getAll())) as SavedTrip[];
+      for (const row of all) {
+        store.delete(row.id);
+      }
     });
   } catch {
     /* private mode */
