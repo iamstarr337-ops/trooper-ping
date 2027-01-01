@@ -151,7 +151,7 @@ export default function LayersSheet({
     <div className="pointer-events-none absolute inset-0 z-40">
       <button
         type="button"
-        aria-label="Close Layers"
+        aria-label="Close Map & Alerts"
         className="pointer-events-auto absolute inset-0 bg-black/40"
         onClick={onClose}
       />
@@ -162,12 +162,15 @@ export default function LayersSheet({
               <p className="text-[11px] font-bold uppercase tracking-wider text-brand-teal">
                 TrooperPing
               </p>
-              <h2 className="text-lg font-extrabold tracking-tight">Layers</h2>
+              <h2 className="text-lg font-extrabold tracking-tight">Map & Alerts</h2>
+              <p className="text-xs text-zinc-400">
+                Cameras, map style, voice and pings
+              </p>
             </div>
             <button
               type="button"
               onClick={onClose}
-              aria-label="Close Layers"
+              aria-label="Close Map & Alerts"
               className="flex h-9 w-9 items-center justify-center rounded-full bg-white/10"
             >
               <X size={18} strokeWidth={2} aria-hidden />
