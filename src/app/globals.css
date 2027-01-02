@@ -69,6 +69,275 @@ body {
   color: #f8fafc;
 }
 
+.tp-paywall-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+}
+
+.tp-paywall-backdrop {
+  display: none;
+}
+
+.tp-paywall-sheet {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  max-height: 100vh;
+  max-height: 100dvh;
+  overflow: hidden;
+  border: 0;
+  border-radius: 0;
+  background: #0b0f17;
+  color: #f8fafc;
+  padding-top: max(16px, env(safe-area-inset-top, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-bottom: max(16px, env(safe-area-inset-bottom, 0px));
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+}
+
+.tp-paywall-scroll {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  justify-content: flex-start;
+  align-items: stretch;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+.tp-paywall-logo-wrap {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 8px;
+}
+
+.tp-paywall-logo {
+  width: 60px;
+  height: 60px;
+}
+
+.tp-paywall-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+
+.tp-paywall-title {
+  margin-top: 2px;
+  font-size: 1.125rem;
+  line-height: 1.25;
+}
+
+.tp-paywall-intro {
+  margin-bottom: 8px;
+  font-size: 12px;
+}
+
+.tp-paywall-proof {
+  margin-bottom: 8px;
+  font-size: 11px;
+}
+
+.tp-paywall-plans {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.tp-paywall-plan {
+  padding: 8px 12px;
+}
+
+.tp-paywall-plan-list {
+  margin-top: 4px;
+  display: grid;
+  gap: 3px;
+  font-size: 13px;
+  line-height: 1.3;
+}
+
+.tp-paywall-price {
+  padding: 8px 12px;
+}
+
+.tp-paywall-billing {
+  margin-top: 4px;
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.tp-paywall-footer {
+  flex-shrink: 0;
+  padding-top: 8px;
+  background: #0b0f17;
+}
+
+.tp-paywall-cta {
+  padding-top: 12px;
+  padding-bottom: 12px;
+  font-size: 1rem;
+}
+
+.tp-paywall-fineprint {
+  margin-top: 6px;
+  font-size: 10px;
+}
+
+.tp-paywall-close {
+  display: flex;
+  height: 2rem;
+  width: 2rem;
+  align-items: center;
+  justify-content: center;
+  color: #a1a1aa;
+}
+
+.tp-paywall-close:hover {
+  color: #fff;
+}
+
+.tp-paywall-close-mobile {
+  position: absolute;
+  top: max(16px, env(safe-area-inset-top, 0px));
+  right: max(12px, env(safe-area-inset-right, 0px));
+  z-index: 2;
+}
+
+.tp-paywall-close-desktop {
+  display: none;
+}
+
+@media (min-width: 640px) {
+  .tp-paywall-overlay {
+    align-items: center;
+    padding-top: env(safe-area-inset-top, 0px);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+
+  .tp-paywall-backdrop {
+    display: block;
+    position: absolute;
+    inset: 0;
+    border: 0;
+    background: rgb(0 0 0 / 0.7);
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
+  }
+
+  .tp-paywall-sheet {
+    width: calc(100% - 1.5rem);
+    max-width: 28rem;
+    height: auto;
+    max-height: min(90dvh, calc(100dvh - 1.5rem));
+    margin: 0 0.75rem;
+    overflow: hidden;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 24px;
+    background: rgba(16, 20, 28, 0.62);
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+    box-shadow: 0 25px 50px -12px rgb(0 0 0 / 0.25);
+    padding: 1.5rem;
+  }
+
+  .tp-paywall-scroll {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+  }
+
+  .tp-paywall-logo-wrap {
+    margin-bottom: 16px;
+  }
+
+  .tp-paywall-logo {
+    width: 96px;
+    height: 96px;
+  }
+
+  .tp-paywall-heading {
+    margin-bottom: 12px;
+  }
+
+  .tp-paywall-title {
+    margin-top: 4px;
+    font-size: 1.25rem;
+    line-height: 1.3;
+  }
+
+  .tp-paywall-intro {
+    margin-bottom: 16px;
+    font-size: 0.875rem;
+    line-height: 1.625;
+  }
+
+  .tp-paywall-proof {
+    margin-bottom: 16px;
+    font-size: 12px;
+  }
+
+  .tp-paywall-plans {
+    gap: 12px;
+    margin-bottom: 16px;
+  }
+
+  .tp-paywall-plan {
+    padding: 12px 16px;
+  }
+
+  .tp-paywall-plan-list {
+    margin-top: 8px;
+    gap: 6px;
+    font-size: 0.875rem;
+    line-height: 1.4;
+  }
+
+  .tp-paywall-price {
+    padding: 12px 16px;
+    margin-bottom: 16px;
+  }
+
+  .tp-paywall-billing {
+    margin-top: 8px;
+    font-size: 12px;
+    line-height: 1.625;
+  }
+
+  .tp-paywall-footer {
+    padding-top: 0;
+    background: transparent;
+  }
+
+  .tp-paywall-cta {
+    padding-top: 14px;
+    padding-bottom: 14px;
+  }
+
+  .tp-paywall-fineprint {
+    margin-top: 12px;
+  }
+
+  .tp-paywall-close-mobile {
+    display: none;
+  }
+
+  .tp-paywall-close-desktop {
+    display: flex;
+    position: static;
+  }
+}
+
 .tp-sheet-handle {
   touch-action: none;
   user-select: none;
