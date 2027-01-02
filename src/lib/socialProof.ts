@@ -34,18 +34,17 @@ export function qualifyingSocialProofLines(
   return lines;
 }
 
-/** One line for the paywall: drivers, else reports, else cameras. */
+/** One line for the paywall: drivers, else reports. Cameras stay on the map pill. */
 export function paywallSocialProofLine(
   stats: SocialProofStats | null | undefined
-): string {
+): string | null {
   const active = stats?.activeNearby ?? 0;
   const reports = stats?.reportsLast7Days ?? 0;
-  const cameras = stats?.cameraStates ?? CAMERA_STATE_COUNT;
   if (active >= ACTIVE_NEARBY_MIN) {
     return `🟢 ${active} drivers active nearby`;
   }
   if (reports >= REPORTS_WEEK_MIN) {
     return `${reports} trooper reports this week nearby`;
   }
-  return camerasProofLine(cameras);
+  return null;
 }

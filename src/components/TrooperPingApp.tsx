@@ -1757,28 +1757,32 @@ export default function TrooperPingApp() {
                 if (subscribed) setLayersOpen(true);
                 else setPaywallOpen(true);
               }}
-              className="tp-glass pointer-events-auto flex w-full max-w-[calc(100vw-1.5rem)] items-center gap-1.5 rounded-full py-1 pl-1 pr-1.5 shadow-lg"
+              className="tp-glass pointer-events-auto grid w-full max-w-[calc(100vw-1.5rem)] grid-cols-[1fr_auto_1fr] items-center gap-1 overflow-hidden rounded-full py-1 pl-1 pr-1.5 shadow-lg"
             >
-              <img
-                src="/brand/logo.png"
-                alt=""
-                width={22}
-                height={22}
-                className="h-[22px] w-[22px] shrink-0 rounded-full object-cover ring-1 ring-amber-500/40"
-              />
-              <span className="shrink-0 text-[12px] font-extrabold tracking-tight">
-                Trooper<span className="text-brand-teal">Ping</span>
+              <span className="flex min-w-0 items-center gap-1.5 justify-self-start">
+                <img
+                  src="/brand/logo.png"
+                  alt=""
+                  width={22}
+                  height={22}
+                  className="h-[22px] w-[22px] shrink-0 rounded-full object-cover ring-1 ring-amber-500/40"
+                />
+                <span className="shrink-0 text-[12px] font-extrabold tracking-tight">
+                  Trooper<span className="text-brand-teal">Ping</span>
+                </span>
               </span>
-              <span className="min-w-0 flex-1 truncate text-center text-[11px] font-semibold text-zinc-300">
+              <span className="max-w-[38vw] truncate text-center text-[11px] font-semibold text-zinc-300">
                 {status.startsWith("Could")
                   ? "Unavailable"
                   : nearbyHeaderStatus(nearbyCount)}
               </span>
-              {!subscribed && (
-                <span className="shrink-0 rounded-full bg-brand-magenta px-2 py-0.5 text-[10px] font-extrabold text-zinc-950">
-                  Pro
-                </span>
-              )}
+              <span className="flex min-w-0 justify-end justify-self-end">
+                {!subscribed && (
+                  <span className="shrink-0 rounded-full bg-brand-magenta px-2 py-0.5 text-[10px] font-extrabold text-zinc-950">
+                    Pro
+                  </span>
+                )}
+              </span>
             </button>
           </div>
           {postedLimitMph != null && !navLive && (
