@@ -147,12 +147,10 @@ function chromeBottom(navLive: boolean): number | null {
     if (kids.length === 0) return hud.getBoundingClientRect().bottom;
     return Math.max(...kids.map((kid) => kid.getBoundingClientRect().bottom));
   }
+  const stack = document.querySelector(".tp-safe-top-stack");
+  if (stack) return stack.getBoundingClientRect().bottom;
   const pills = document.querySelector("[data-tp-top-pills]");
-  const social = document.querySelector("[data-tp-social-proof]");
-  const bottoms: number[] = [];
-  if (pills) bottoms.push(pills.getBoundingClientRect().bottom);
-  if (social) bottoms.push(social.getBoundingClientRect().bottom);
-  return bottoms.length > 0 ? Math.max(...bottoms) : null;
+  return pills ? pills.getBoundingClientRect().bottom : null;
 }
 
 function clearWeatherLayoutVars() {

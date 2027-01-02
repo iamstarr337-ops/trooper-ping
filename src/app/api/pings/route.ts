@@ -25,6 +25,7 @@ import {
   MAX_NOTE_LENGTH,
   parsePingType,
 } from "@/lib/types";
+import { filterPingsForViewer } from "@/lib/pingAccess";
 
 function clientKey(req: NextRequest): string {
   const fwd = req.headers.get("x-forwarded-for");
@@ -77,29 +78,16 @@ export async function GET(req: NextRequest) {
   const nearbyCount = nearby.length;
   const noStore = { headers: { "Cache-Control": "private, no-store" } };
 
-  if (!subscribed) {
-    const res = NextResponse.json(
-      {
-        gated: true,
-        pings: [],
-        activeCount,
-        nearbyCount,
-        subscribed: false,
-      },
-      noStore
-    );
-    attachDeviceCookie(res, deviceId, minted);
-    return res;
-  }
-
+  const visible = filterPingsForViewer(nearby, subscribed);
   const res = NextResponse.json(
     {
       gated: false,
-      pings: nearby,
+      delayed: !subscribed,
+      pings: visible,
       activeCount,
       nearbyCount,
-      count: nearby.length,
-      subscribed: true,
+      count: visible.length,
+      subscribed,
     },
     noStore
   );

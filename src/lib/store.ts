@@ -23,6 +23,9 @@ import {
 import { applyTrustDelta, getReporterTier, recordReporterPing } from "./trustStore";
 import { voterOwnsPing } from "./reporter";
 import { readDocUnsafe, withDocLock, writeDocUnsafe } from "./appStore";
+import { demoModeEnabled } from "./demoMode";
+import { isDemoLivePing } from "./demoReports";
+import { filterPublicLivePings } from "./pingAccess";
 
 export function seedPings(): Ping[] {
   const now = Date.now();
@@ -128,7 +131,12 @@ export function toPublicPing(ping: Ping): Ping {
   return publicPing;
 }
 
-/** Boot-only: seed demo pings when the store is missing or empty. */
+function withDemoSeedIfAllowed(list: Ping[]): Ping[] {
+  if (list.length === 0 && demoModeEnabled()) return seedPings();
+  return list;
+}
+
+/** Boot-only: seed demo pings when allowed and the store is missing or empty. */
 export async function seedPingsIfEmpty(): Promise<void> {
   const current = await readDocUnsafe<unknown>("pings");
   const normalized = normalizePingList(current);
@@ -138,7 +146,30 @@ export async function seedPingsIfEmpty(): Promise<void> {
     }
     return;
   }
-  await writeDocUnsafe("pings", seedPings());
+  if (demoModeEnabled()) {
+    await writeDocUnsafe("pings", seedPings());
+    return;
+  }
+  if (!Array.isArray(current)) {
+    await writeDocUnsafe("pings", []);
+  }
+}
+
+/**
+ * One-time, idempotent: drop demo seed pings from the live store.
+ * Leaves ping-history alone. Safe to run on every boot.
+ */
+export async function cleanupDemoLivePings(): Promise<number> {
+  if (demoModeEnabled()) return 0;
+  // Boot-only unsafe read/write: withDocLock waits for ensureDatabaseReady,
+  // which would deadlock if cleanup ran during boot.
+  const current = await readDocUnsafe<unknown>("pings");
+  const list = normalizePingList(current);
+  const kept = list.filter((ping) => !isDemoLivePing(ping));
+  const removed = list.length - kept.length;
+  if (removed === 0 && Array.isArray(current)) return 0;
+  await writeDocUnsafe("pings", kept);
+  return removed;
 }
 
 async function prune(pings: Ping[]): Promise<Ping[]> {
@@ -164,8 +195,7 @@ async function prune(pings: Ping[]): Promise<Ping[]> {
 
 async function loadActivePings(): Promise<Ping[]> {
   const pings = await withDocLock("pings", async (current) => {
-    let list = normalizePingList(current);
-    if (list.length === 0) list = seedPings();
+    let list = withDemoSeedIfAllowed(normalizePingList(current));
     const before = list.length;
     list = await prune(list);
     return {
@@ -185,7 +215,12 @@ async function loadActivePings(): Promise<Ping[]> {
 
 /** All currently visible pings (not expired, not hidden by flags or gone votes). */
 export async function getActivePings(): Promise<Ping[]> {
-  return (await loadActivePings()).map(toPublicPing);
+  return filterPublicLivePings(await loadActivePings()).map(toPublicPing);
+}
+
+/** Visible stored pings, including demo markers, after public demo filtering. */
+export async function getVisibleStoredPings(): Promise<Ping[]> {
+  return filterPublicLivePings(await loadActivePings());
 }
 
 /**
@@ -194,8 +229,7 @@ export async function getActivePings(): Promise<Ping[]> {
  */
 export async function getStoredPingsForStats(): Promise<Ping[]> {
   return withDocLock("pings", async (current) => {
-    let list = normalizePingList(current);
-    if (list.length === 0) list = seedPings();
+    let list = withDemoSeedIfAllowed(normalizePingList(current));
     list = await prune(list);
     return { next: list, result: list };
   });
@@ -216,8 +250,7 @@ export async function createPing(input: {
   if (reporterId) await recordReporterPing(reporterId);
 
   return withDocLock("pings", async (current) => {
-    let pings = normalizePingList(current);
-    if (pings.length === 0) pings = seedPings();
+    let pings = withDemoSeedIfAllowed(normalizePingList(current));
     pings = await prune(pings);
     const ping: Ping = {
       id: uuidv4(),
@@ -243,8 +276,7 @@ export async function flagPing(
   id: string
 ): Promise<{ ok: boolean; flags?: number; error?: string }> {
   return withDocLock<{ ok: boolean; flags?: number; error?: string }>("pings", async (current) => {
-    let pings = normalizePingList(current);
-    if (pings.length === 0) pings = seedPings();
+    let pings = withDemoSeedIfAllowed(normalizePingList(current));
     pings = await prune(pings);
     const idx = pings.findIndex((p) => p.id === id);
     if (idx === -1) return { next: pings, result: { ok: false, error: "not_found" } };
@@ -278,8 +310,7 @@ export async function voteOnPing(
     goneVotes?: number;
     freshAt?: string;
   }>("pings", async (current) => {
-    let pings = normalizePingList(current);
-    if (pings.length === 0) pings = seedPings();
+    let pings = withDemoSeedIfAllowed(normalizePingList(current));
     pings = await prune(pings);
     const idx = pings.findIndex((p) => p.id === id);
     if (idx === -1) {

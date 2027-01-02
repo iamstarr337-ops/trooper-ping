@@ -19,7 +19,7 @@ export function isDatabaseReady(): boolean {
 }
 
 async function initializeMissingStores(): Promise<void> {
-  const { seedPingsIfEmpty } = await import("./store");
+  const { seedPingsIfEmpty, cleanupDemoLivePings } = await import("./store");
   const { seedHistoryIfEmpty } = await import("./pingHistory");
   const { emptyGrowthFile } = await import("./growth");
   const { emptyPresenceFile } = await import("./presence");
@@ -30,6 +30,7 @@ async function initializeMissingStores(): Promise<void> {
   const { emptyPhoneFile } = await import("./phoneStore");
 
   await seedPingsIfEmpty();
+  await cleanupDemoLivePings();
   await seedHistoryIfEmpty();
   if ((await readDocUnsafe("trust")) == null) {
     await writeDocUnsafe("trust", emptyTrustFile());
