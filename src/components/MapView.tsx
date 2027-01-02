@@ -8,6 +8,7 @@ import maplibregl, {
 } from "maplibre-gl";
 import { Ping, pingOpacity } from "@/lib/types";
 import type { Camera } from "@/lib/cameras/types";
+import type { EnforcementCamera } from "@/lib/enforcementCameras";
 import type { PlaceResult } from "@/lib/places";
 import type { NavRoute } from "@/lib/navigation";
 import { BRAND_TEAL } from "@/lib/brand";
@@ -30,7 +31,7 @@ import {
 } from "@/lib/mapStyles";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { renderToStaticMarkup } from "react-dom/server";
-import { Gauge, MapPin, Shield } from "lucide-react";
+import { Camera as CameraIcon, Gauge, MapPin, Shield } from "lucide-react";
 import {
   addPoiIconImage,
   installPoiIcons,
@@ -86,6 +87,8 @@ interface MapViewProps {
   flyTo?: { lat: number; lng: number; zoom?: number } | null;
   cameras?: Camera[];
   showCameras?: boolean;
+  enforcementCameras?: EnforcementCamera[];
+  showEnforcementCameras?: boolean;
   onCameraViewport?: (viewport: CameraViewport) => void;
   mapStyle: MapStyleId;
   heading?: number | null;
@@ -96,6 +99,7 @@ interface MapViewProps {
   selectedPlace?: PlaceResult | null;
   onSelectPing?: (ping: Ping) => void;
   onSelectCamera?: (camera: Camera) => void;
+  onSelectEnforcement?: (camera: EnforcementCamera) => void;
   onSelectPlace?: (place: PlaceResult) => void;
   onUserPan?: () => void;
   onMapTap?: () => void;
@@ -142,13 +146,16 @@ function cameraViewportFromMap(map: MapLibreMap): CameraViewport {
 function pingMarkerEl(ping: Ping, opacity: number): HTMLDivElement {
   const el = document.createElement("div");
   const speedCheck = ping.type === "speed_check";
-  const color = speedCheck
-    ? "#eab308"
-    : ping.type === "moving"
-      ? "#f97316"
-      : "#ef4444";
-  el.className = "tp-ping-marker";
-  el.style.opacity = String(opacity);
+  const delayed = ping.delayed === true;
+  const color = delayed
+    ? "#71717a"
+    : speedCheck
+      ? "#eab308"
+      : ping.type === "moving"
+        ? "#f97316"
+        : "#ef4444";
+  el.className = delayed ? "tp-ping-marker is-delayed" : "tp-ping-marker";
+  el.style.opacity = String(delayed ? Math.min(opacity, 0.72) : opacity);
   const glyph = speedCheck
     ? renderToStaticMarkup(
         <Gauge size={15} strokeWidth={2} color="#fff" aria-hidden />
@@ -158,7 +165,21 @@ function pingMarkerEl(ping: Ping, opacity: number): HTMLDivElement {
       );
   el.innerHTML = `<div class="tp-ping-marker-core" style="background:${color}">
     ${glyph}
-  </div>`;
+  </div>${
+    delayed
+      ? `<span class="tp-ping-marker-delay">15+ min ago</span>`
+      : ""
+  }`;
+  return el;
+}
+
+function enforcementMarkerEl(): HTMLDivElement {
+  const el = document.createElement("div");
+  el.className = "tp-enforce-marker";
+  const glyph = renderToStaticMarkup(
+    <CameraIcon size={14} strokeWidth={2.2} color="#111827" aria-hidden />
+  );
+  el.innerHTML = `<div class="tp-enforce-marker-core">${glyph}</div>`;
   return el;
 }
 
@@ -451,6 +472,8 @@ export default function MapView({
   flyTo,
   cameras = [],
   showCameras = false,
+  enforcementCameras = [],
+  showEnforcementCameras = true,
   onCameraViewport,
   mapStyle,
   heading = null,
@@ -460,6 +483,7 @@ export default function MapView({
   selectedPlace = null,
   onSelectPing,
   onSelectCamera,
+  onSelectEnforcement,
   onSelectPlace,
   onUserPan,
   onMapTap,
@@ -487,12 +511,16 @@ export default function MapView({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
   const pingMarkers = useRef<Marker[]>([]);
+  const enforcementMarkers = useRef<Marker[]>([]);
   const userMarker = useRef<Marker | null>(null);
   const placeMarker = useRef<Marker | null>(null);
   const camerasRef = useRef(cameras);
   const showCamerasRef = useRef(showCameras);
   const onViewportRef = useRef(onCameraViewport);
   const onSelectCameraRef = useRef(onSelectCamera);
+  const onSelectEnforcementRef = useRef(onSelectEnforcement);
+  const enforcementCamerasRef = useRef(enforcementCameras);
+  const showEnforcementRef = useRef(showEnforcementCameras);
   const onSelectPlaceRef = useRef(onSelectPlace);
   const onVisibleCountRef = useRef(onVisibleCameraCount);
   const onUserPanRef = useRef(onUserPan);
@@ -673,6 +701,9 @@ export default function MapView({
   showCamerasRef.current = showCameras;
   onViewportRef.current = onCameraViewport;
   onSelectCameraRef.current = onSelectCamera;
+  onSelectEnforcementRef.current = onSelectEnforcement;
+  enforcementCamerasRef.current = enforcementCameras;
+  showEnforcementRef.current = showEnforcementCameras;
   onSelectPlaceRef.current = onSelectPlace;
   onVisibleCountRef.current = onVisibleCameraCount;
   onUserPanRef.current = onUserPan;
@@ -955,6 +986,8 @@ export default function MapView({
       canvasContainer.removeEventListener("contextmenu", onContextMenu);
       pingMarkers.current.forEach((m) => m.remove());
       pingMarkers.current = [];
+      enforcementMarkers.current.forEach((m) => m.remove());
+      enforcementMarkers.current = [];
       userMarker.current?.remove();
       userMarker.current = null;
       placeMarker.current?.remove();
@@ -1103,9 +1136,7 @@ export default function MapView({
     if (!map) return;
     const apply = () => {
       syncCameraLayer(map);
-      if (showCameras) {
-        onViewportRef.current?.(cameraViewportFromMap(map));
-      }
+      onViewportRef.current?.(cameraViewportFromMap(map));
     };
     if (map.isStyleLoaded()) apply();
     else map.once("style.load", apply);
@@ -1242,6 +1273,28 @@ export default function MapView({
       pingMarkers.current.push(marker);
     }
   }, [pings, onSelectPing, emphasisPingIds]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    enforcementMarkers.current.forEach((m) => m.remove());
+    enforcementMarkers.current = [];
+    if (!showEnforcementCameras) return;
+    for (const camera of enforcementCameras) {
+      const el = enforcementMarkerEl();
+      el.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        ev.preventDefault();
+        if (swallowClickRef.current || pinDropRef.current) return;
+        onSelectEnforcement?.(camera);
+      });
+      el.style.pointerEvents = pinDropRef.current ? "none" : "auto";
+      const marker = new maplibregl.Marker({ element: el, anchor: "center" })
+        .setLngLat([camera.lng, camera.lat])
+        .addTo(map);
+      enforcementMarkers.current.push(marker);
+    }
+  }, [enforcementCameras, showEnforcementCameras, onSelectEnforcement]);
 
   useEffect(() => {
     motionRef.current.desired = userPos;
@@ -1407,6 +1460,9 @@ export default function MapView({
   useEffect(() => {
     const allow = pinDrop ? "none" : "auto";
     for (const marker of pingMarkers.current) {
+      marker.getElement().style.pointerEvents = allow;
+    }
+    for (const marker of enforcementMarkers.current) {
       marker.getElement().style.pointerEvents = allow;
     }
     if (userMarker.current) {

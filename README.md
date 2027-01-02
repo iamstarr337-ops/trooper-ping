@@ -4,7 +4,7 @@ Crowdsourced live highway **state-trooper / LEO** sightings for US drivers.
 
 Mobile-first map (MapLibre). Routing uses Mapbox live traffic when `MAPBOX_ACCESS_TOKEN` is set on the server, and falls back to public OSRM. Place search prefers Mapbox Geocoding v6, then ArcGIS → Nominatim → Photon. Optional 3D buildings and free AWS Terrain Tiles are available from the 2D/3D control. Street-level photos use Mapillary when `MAPILLARY_ACCESS_TOKEN` is set.
 
-**Lite (Free)** includes the full interactive map, live-traffic navigation and alternate routes, lane guidance, offline route hold, place search, recent destinations, compass, speedometer, posted speed limits with over-limit warnings, local weather, in-app live DOT cameras, route road alerts, a stopped-only local news card, dropping pings, and a nearby trooper count teaser. **TrooperPing Pro** — **$5.99/mo** — unlocks live trooper pin locations, exact nearby distances, automatic proximity alerts, and trooper-on-route warnings.
+**Lite (Free)** includes the full interactive map, live-traffic navigation and alternate routes, lane guidance, offline route hold, place search, recent destinations, compass, speedometer, posted speed limits with over-limit warnings, local weather, in-app live DOT cameras, fixed speed/red-light cameras from OpenStreetMap, route road alerts, a stopped-only local news card, dropping pings, and delayed trooper pins that are at least 15 minutes old. **TrooperPing Pro** — **$5.99/mo** — unlocks live trooper pin locations, exact nearby distances, automatic proximity alerts, and trooper-on-route warnings.
 
 ## Features (MVP)
 
@@ -12,7 +12,7 @@ Mobile-first map (MapLibre). Routing uses Mapbox live traffic when `MAPBOX_ACCES
 - Report type: **moving** | **parked/posted**, optional note, anonymous
 - Nearby pings API with soft fade (~45 min) and hard expire (~2 hr)
 - Stripe Checkout subscription trials (card required) + Customer Portal + webhook sync
-- Lite: full map/cameras/reporting; `GET /api/pings` returns counts only (`gated: true`, no coordinates)
+- Lite: full map/cameras/reporting; `GET /api/pings` returns real pins that are 15+ minutes old (`delayed: true`). Live pins stay Pro-only. Demo seed pings are never shown in production.
 - Pro: live trooper pins, nearby list, and flagging
 - Basic per-IP rate limits + flag endpoint (subscribers)
 - Short Terms / disclaimer
@@ -34,7 +34,7 @@ Mobile-first map (MapLibre). Routing uses Mapbox live traffic when `MAPBOX_ACCES
 
 | Method | Path | Notes |
 |--------|------|--------|
-| `GET` | `/api/pings?lat=&lng=&radiusKm=` | Pro: full nearby feed + coordinates. Lite: `{ gated: true, pings: [], activeCount, nearbyCount }` |
+| `GET` | `/api/pings?lat=&lng=&radiusKm=` | Pro: full nearby feed + coordinates. Lite: delayed pins (`delayed: true`) that are at least 15 minutes old, plus honest `activeCount` / `nearbyCount`. Demo seeds are excluded in production. |
 | `POST` | `/api/pings` | Create ping — open to Lite and Pro (rate-limited) |
 | `POST` | `/api/pings/[id]/flag` | Flag — **requires subscription** |
 | `POST` | `/api/checkout` | Create Stripe Checkout Session (`mode: subscription`, card-required trial) |
@@ -42,7 +42,8 @@ Mobile-first map (MapLibre). Routing uses Mapbox live traffic when `MAPBOX_ACCES
 | `POST` | `/api/stripe/webhook` | `checkout.session.completed`, `customer.subscription.created/updated/deleted` |
 | `POST` | `/api/phone/send` | Send SMS one-time code when Twilio Verify is configured |
 | `POST` | `/api/phone/verify` | Verify SMS code; unlock a pending invite reward |
-| `GET` | `/api/heatmap?filter=&tz=` | Aggregated hotspot cells. Lite: coarse/blurred. Pro (Stripe or unexpired grant): full detail. Filters: `now`, `weekday_nights`, `weekends`, `all`. |
+| `GET` | `/api/heatmap?filter=&tz=` | Aggregated hotspot cells. Lite: coarse/blurred. Pro (Stripe or unexpired grant): full detail. Filters: `now`, `weekday_nights`, `weekends`, `all`. Demo history is excluded. |
+| `GET` | `/api/enforcement-cameras?minLat=&maxLat=&minLng=&maxLng=` | Fixed speed, red-light, and school-zone cameras from OpenStreetMap / Overpass. Cached ≥24h. Attribution: © OpenStreetMap contributors. Not counted as trooper reports. |
 | `GET` | `/api/me` | `{ subscribed: boolean, trustedReporter?: boolean, … }` including complimentary grant + invite code |
 | `POST` | `/api/presence` | Coarse heartbeat (`lat`/`lng` rounded to ~1 km) keyed by the `tp_device` cookie. Active = seen in the last 15 min. |
 | `GET` | `/api/stats?lat=&lng=` | `{ activeNearby, reportsLast7Days, cameraStates }` from real presence + ping data. Cached ~30s. |

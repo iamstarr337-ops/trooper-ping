@@ -1,4 +1,5 @@
-import { getActivePings } from "./store";
+import { isDemoHistoryPing, isDemoLivePing } from "./demoReports";
+import { getVisibleStoredPings } from "./store";
 import { getPingHistory, livePingToHistory, type HistoryPing } from "./pingHistory";
 import {
   HEATMAP_SPARSE_MIN,
@@ -97,8 +98,10 @@ function snap(value: number, grid: number): number {
 }
 
 async function collectReports(): Promise<HistoryPing[]> {
-  const history = await getPingHistory();
-  const live = (await getActivePings()).map(livePingToHistory);
+  const history = (await getPingHistory()).filter((row) => !isDemoHistoryPing(row));
+  const live = (await getVisibleStoredPings())
+    .filter((ping) => !isDemoLivePing(ping))
+    .map(livePingToHistory);
   return [...history, ...live];
 }
 

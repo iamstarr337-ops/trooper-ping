@@ -34,6 +34,8 @@ export interface Ping {
    * a Still There confirmation. Safe to expose; does not identify the reporter.
    */
   alertReady?: boolean;
+  /** True when a free viewer is seeing this ping 15+ minutes late. */
+  delayed?: boolean;
 }
 
 export interface CreatePingBody {

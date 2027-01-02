@@ -1,6 +1,7 @@
 import type { Ping, PingType } from "./types";
 import { isPingType } from "./types";
 import { readDocUnsafe, withDocLock, writeDocUnsafe } from "./appStore";
+import { demoModeEnabled } from "./demoMode";
 
 const MAX_HISTORY = 20_000;
 const HISTORY_MAX_AGE_MS = 180 * 24 * 60 * 60 * 1000;
@@ -90,13 +91,19 @@ export async function seedHistoryIfEmpty(): Promise<void> {
     await writeDocUnsafe("ping-history", normalized);
     return;
   }
-  await writeDocUnsafe("ping-history", seedHistory());
+  if (demoModeEnabled()) {
+    await writeDocUnsafe("ping-history", seedHistory());
+    return;
+  }
+  if (!Array.isArray(current)) {
+    await writeDocUnsafe("ping-history", []);
+  }
 }
 
 export async function getPingHistory(): Promise<HistoryPing[]> {
   return withDocLock("ping-history", (current) => {
     let rows = pruneHistory(normalizeHistoryList(current));
-    if (rows.length === 0) rows = seedHistory();
+    if (rows.length === 0 && demoModeEnabled()) rows = seedHistory();
     return { next: rows, result: rows };
   });
 }
@@ -107,7 +114,8 @@ export async function archivePings(
   if (pings.length === 0) return;
   await withDocLock("ping-history", (current) => {
     const history = pruneHistory(normalizeHistoryList(current));
-    const base = history.length === 0 ? seedHistory() : history;
+    const base =
+      history.length === 0 && demoModeEnabled() ? seedHistory() : history;
     for (const ping of pings) {
       if (!Number.isFinite(ping.lat) || !Number.isFinite(ping.lng)) continue;
       base.push({

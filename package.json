@@ -8,6 +8,7 @@
     "start": "tsx scripts/boot.ts",
     "db:migrate": "tsx scripts/migrate.ts",
     "lint": "next lint",
+    "test": "node --import tsx --test src/lib/*.test.ts",
     "verify:cameras": "tsx scripts/verify-camera-registry.ts",
     "stripe:setup": "tsx scripts/stripe-setup.ts",
     "cap:sync": "npx cap sync",

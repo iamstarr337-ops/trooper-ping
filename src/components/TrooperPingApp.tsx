@@ -37,9 +37,20 @@ import { useKeyboardInset } from "@/hooks/useKeyboardInset";
 import type { PingType, PingVote } from "@/lib/types";
 import type { PinAnchor } from "./MapView";
 import PaywallModal from "./PaywallModal";
-import SocialProofPill from "./SocialProofPill";
 import { useSocialProof } from "@/hooks/useSocialProof";
 import { paywallSocialProofLine } from "@/lib/socialProof";
+import {
+  nearbyHeaderStatus,
+  nearbyStatusDetail,
+} from "@/lib/pingAccess";
+import {
+  readOnboardingDone,
+  shouldShowOnboarding,
+  writeOnboardingDone,
+} from "@/lib/onboarding";
+import type { EnforcementCamera } from "@/lib/enforcementCameras";
+import OnboardingFlow from "./OnboardingFlow";
+import DelayedPingsBanner from "./DelayedPingsBanner";
 import FeatureCard from "./FeatureCard";
 import PlaceCard, { type PlaceDriveInfo } from "./PlaceCard";
 import StreetViewCard from "./StreetViewCard";
@@ -137,7 +148,7 @@ export default function TrooperPingApp() {
   } | null>(null);
   const [pings, setPings] = useState<Ping[]>([]);
   const [nearbyCount, setNearbyCount] = useState(0);
-  const [activeCount, setActiveCount] = useState(0);
+  const [, setActiveCount] = useState(0);
   const [subscribed, setSubscribed] = useState(false);
   const [trustedReporter, setTrustedReporter] = useState(false);
   const [stripeSubscribed, setStripeSubscribed] = useState(false);
@@ -209,6 +220,13 @@ export default function TrooperPingApp() {
   const [selectedPing, setSelectedPing] = useState<Ping | null>(null);
   const [voteBusy, setVoteBusy] = useState(false);
   const [selectedCamera, setSelectedCamera] = useState<Camera | null>(null);
+  const [selectedEnforcement, setSelectedEnforcement] =
+    useState<EnforcementCamera | null>(null);
+  const [showEnforcementCameras, setShowEnforcementCameras] = useState(true);
+  const [enforcementCameras, setEnforcementCameras] = useState<
+    EnforcementCamera[]
+  >([]);
+  const [onboardingOpen, setOnboardingOpen] = useState(false);
   const [selectedPlace, setSelectedPlace] = useState<PlaceResult | null>(null);
   const [placeDrive, setPlaceDrive] = useState<PlaceDriveInfo | null>(null);
   const [placeDriveLoading, setPlaceDriveLoading] = useState(false);
@@ -225,8 +243,15 @@ export default function TrooperPingApp() {
     RecentDestination[]
   >([]);
   const camerasFlewRef = useRef(false);
+  const pingFetchGen = useRef(0);
   const cameraFetchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastCameraViewport = useRef<string>("");
+  const lastEnforcementViewport = useRef<string>("");
+  const enforcementFetchTimer = useRef<ReturnType<typeof setTimeout> | null>(
+    null
+  );
+  const showEnforcementRef = useRef(true);
+  showEnforcementRef.current = showEnforcementCameras;
   const showCamerasRef = useRef(false);
   showCamerasRef.current = showCameras;
   const cameraStateFilterRef = useRef<CameraStateFilter>("all");
@@ -327,23 +352,50 @@ export default function TrooperPingApp() {
     [showToast, userPos, center]
   );
 
+  const fetchEnforcementCameras = useCallback(async (viewport: CameraViewport) => {
+    if (!showEnforcementRef.current) return;
+    try {
+      const params = new URLSearchParams({
+        minLat: viewport.minLat.toFixed(4),
+        maxLat: viewport.maxLat.toFixed(4),
+        minLng: viewport.minLng.toFixed(4),
+        maxLng: viewport.maxLng.toFixed(4),
+      });
+      const res = await fetch(`/api/enforcement-cameras?${params.toString()}`);
+      if (!res.ok) return;
+      const data = await res.json();
+      setEnforcementCameras(Array.isArray(data.cameras) ? data.cameras : []);
+    } catch {
+      /* keep last good camera layer */
+    }
+  }, []);
+
   const onCameraViewport = useCallback(
     (viewport: CameraViewport) => {
-      if (!showCamerasRef.current) return;
       const key = [
         viewport.minLat.toFixed(2),
         viewport.maxLat.toFixed(2),
         viewport.minLng.toFixed(2),
         viewport.maxLng.toFixed(2),
       ].join(",");
-      if (key === lastCameraViewport.current) return;
-      if (cameraFetchTimer.current) clearTimeout(cameraFetchTimer.current);
-      cameraFetchTimer.current = setTimeout(() => {
-        lastCameraViewport.current = key;
-        void fetchCameras(viewport);
-      }, 280);
+      if (showCamerasRef.current && key !== lastCameraViewport.current) {
+        if (cameraFetchTimer.current) clearTimeout(cameraFetchTimer.current);
+        cameraFetchTimer.current = setTimeout(() => {
+          lastCameraViewport.current = key;
+          void fetchCameras(viewport);
+        }, 280);
+      }
+      if (showEnforcementRef.current && key !== lastEnforcementViewport.current) {
+        if (enforcementFetchTimer.current) {
+          clearTimeout(enforcementFetchTimer.current);
+        }
+        enforcementFetchTimer.current = setTimeout(() => {
+          lastEnforcementViewport.current = key;
+          void fetchEnforcementCameras(viewport);
+        }, 280);
+      }
     },
-    [fetchCameras]
+    [fetchCameras, fetchEnforcementCameras]
   );
 
   const toggleCameras = useCallback(async () => {
@@ -425,55 +477,39 @@ export default function TrooperPingApp() {
   const fetchPings = useCallback(
     async (lat: number, lng: number, isSub?: boolean) => {
       const sub = isSub ?? subscribed;
+      const gen = ++pingFetchGen.current;
       try {
         const res = await fetch(
           `/api/pings?lat=${lat}&lng=${lng}&radiusKm=${DEFAULT_RADIUS_KM}`
         );
         if (!res.ok) throw new Error("fetch failed");
         const data = await res.json();
+        if (gen !== pingFetchGen.current) return;
         const nextNearby = Number(data.nearbyCount ?? data.count ?? 0) || 0;
         const nextActive = Number(data.activeCount ?? nextNearby) || 0;
         setNearbyCount(nextNearby);
         setActiveCount(nextActive);
-        if (data.gated || !sub) {
-          setPings([]);
-          setStatus(
-            nextNearby > 0
-              ? `${nextNearby} active trooper${nextNearby === 1 ? "" : "s"} near you`
-              : "Unlock live trooper locations with Pro"
-          );
-          void saveRecentPings([], {
-            nearbyCount: nextNearby,
-            activeCount: nextActive,
-            gated: true,
-          });
-        } else {
-          setPings(data.pings || []);
-          setStatus(
-            `${nextNearby} ping${nextNearby === 1 ? "" : "s"} nearby`
-          );
-          void saveRecentPings(data.pings || [], {
-            nearbyCount: nextNearby,
-            activeCount: nextActive,
-            gated: false,
-          });
-        }
+        const nextPings = Array.isArray(data.pings) ? (data.pings as Ping[]) : [];
+        setPings(nextPings);
+        setStatus(nearbyStatusDetail(nextNearby));
+        void saveRecentPings(nextPings, {
+          nearbyCount: nextNearby,
+          activeCount: nextActive,
+          gated: !sub,
+        });
       } catch {
+        if (gen !== pingFetchGen.current) return;
         const saved = await readRecentPings();
+        if (gen !== pingFetchGen.current) return;
         if (saved) {
           setNearbyCount(saved.nearbyCount);
           setActiveCount(saved.activeCount);
-          if (saved.gated || !sub) {
-            setPings([]);
-            setStatus(
-              saved.nearbyCount > 0
-                ? `${saved.nearbyCount} active trooper${saved.nearbyCount === 1 ? "" : "s"} near you`
-                : "No signal"
-            );
-          } else {
-            setPings(saved.pings);
-            setStatus("No signal, using saved route");
-          }
+          setPings(saved.pings || []);
+          setStatus(
+            saved.nearbyCount > 0
+              ? nearbyStatusDetail(saved.nearbyCount)
+              : "No signal"
+          );
           return;
         }
         setStatus("Could not load pings");
@@ -794,6 +830,22 @@ export default function TrooperPingApp() {
     return cameras.filter((camera) => camera.state === cameraStateFilter);
   }, [cameras, cameraStateFilter]);
 
+  useEffect(() => {
+    setOnboardingOpen(
+      shouldShowOnboarding({
+        completed: readOnboardingDone(),
+        navigating: false,
+      })
+    );
+    try {
+      if (window.localStorage.getItem("trooperping_enforcement_cameras") === "0") {
+        setShowEnforcementCameras(false);
+      }
+    } catch {
+      /* private mode */
+    }
+  }, []);
+
   const gpsTracking = gps.tracking;
   const dismissGpsPrompt = gps.dismissPrompt;
   useEffect(() => {
@@ -859,8 +911,13 @@ export default function TrooperPingApp() {
 
       const isSub = await refreshMe();
       if (cancelled) return;
-      setCenter(AUSTIN);
-      await fetchPings(AUSTIN.lat, AUSTIN.lng, isSub);
+      const gpsPos = userPosRef.current;
+      if (gpsPos) {
+        await fetchPings(gpsPos.lat, gpsPos.lng, isSub);
+      } else {
+        setCenter(AUSTIN);
+        await fetchPings(AUSTIN.lat, AUSTIN.lng, isSub);
+      }
     })();
     return () => {
       cancelled = true;
@@ -1353,6 +1410,7 @@ export default function TrooperPingApp() {
   function flyToPing(ping: Ping) {
     setSelectedPing(ping);
     setSelectedCamera(null);
+    setSelectedEnforcement(null);
     setSelectedPlace(null);
     setStreetSpot(null);
     setFlyTo({ lat: ping.lat, lng: ping.lng, zoom: 14 });
@@ -1361,9 +1419,32 @@ export default function TrooperPingApp() {
     setLayersOpen(false);
   }
 
+  function flyToEnforcement(camera: EnforcementCamera) {
+    setSelectedEnforcement(camera);
+    setSelectedCamera(null);
+    setSelectedPing(null);
+    setSelectedPlace(null);
+    setStreetSpot(null);
+    setFlyTo({ lat: camera.lat, lng: camera.lng, zoom: 15 });
+    setFollowUser(false);
+    setSearchOpen(false);
+    setLayersOpen(false);
+  }
+
+  function finishOnboarding(enableLocation: boolean) {
+    writeOnboardingDone();
+    setOnboardingOpen(false);
+    if (enableLocation) {
+      requestLiveGps();
+      return;
+    }
+    gps.dismissPrompt();
+  }
+
   function flyToCamera(camera: Camera) {
     setSelectedCamera(camera);
     setSelectedPing(null);
+    setSelectedEnforcement(null);
     setSelectedPlace(null);
     setStreetSpot(null);
     setFlyTo({ lat: camera.lat, lng: camera.lng, zoom: 14 });
@@ -1381,6 +1462,7 @@ export default function TrooperPingApp() {
     setSelectedPlace(place);
     setSelectedPing(null);
     setSelectedCamera(null);
+    setSelectedEnforcement(null);
     setStreetSpot(null);
     setFlyTo({ lat: place.lat, lng: place.lng, zoom: 15 });
     setFollowUser(false);
@@ -1469,10 +1551,11 @@ export default function TrooperPingApp() {
   const socialStats = useSocialProof({ userPos, statsPos });
   const localWeather = useLocalWeather(userPos ?? center);
   const selectedDistance = useMemo(() => {
-    const target = selectedPing || selectedCamera || selectedPlace;
+    const target =
+      selectedPing || selectedCamera || selectedEnforcement || selectedPlace;
     if (!target || !origin) return null;
     return distanceKm(origin.lat, origin.lng, target.lat, target.lng);
-  }, [selectedPing, selectedCamera, selectedPlace, origin]);
+  }, [selectedPing, selectedCamera, selectedEnforcement, selectedPlace, origin]);
   const placeStraightKm = useMemo(() => {
     if (!selectedPlace || !userPos) return null;
     return distanceKm(userPos.lat, userPos.lng, selectedPlace.lat, selectedPlace.lng);
@@ -1615,10 +1698,12 @@ export default function TrooperPingApp() {
         <MapView
           center={center}
           userPos={userPos}
-          pings={subscribed ? pings : []}
+          pings={pings}
           flyTo={flyTo}
           cameras={visibleCameras}
           showCameras={showCameras}
+          enforcementCameras={enforcementCameras}
+          showEnforcementCameras={showEnforcementCameras}
           onCameraViewport={onCameraViewport}
           onMapTap={() => {
             if (navLiveRef.current) setNavChromeOpen((open) => !open);
@@ -1631,6 +1716,7 @@ export default function TrooperPingApp() {
           selectedPlace={navOpen ? navPlace : selectedPlace}
           onSelectPing={flyToPing}
           onSelectCamera={flyToCamera}
+          onSelectEnforcement={flyToEnforcement}
           onSelectPlace={flyToPlace}
           pinDrop={pinDrop}
           pinAnchor={pinAnchor}
@@ -1671,7 +1757,7 @@ export default function TrooperPingApp() {
                 if (subscribed) setLayersOpen(true);
                 else setPaywallOpen(true);
               }}
-              className="tp-glass pointer-events-auto inline-flex max-w-[min(100%,20rem)] items-center gap-2 rounded-full py-1 pl-1 pr-2.5 shadow-lg"
+              className="tp-glass pointer-events-auto flex w-full max-w-[calc(100vw-1.5rem)] items-center gap-1.5 rounded-full py-1 pl-1 pr-1.5 shadow-lg"
             >
               <img
                 src="/brand/logo.png"
@@ -1680,41 +1766,26 @@ export default function TrooperPingApp() {
                 height={22}
                 className="h-[22px] w-[22px] shrink-0 rounded-full object-cover ring-1 ring-amber-500/40"
               />
-              <span className="min-w-0 truncate text-[11px] font-extrabold tracking-tight">
+              <span className="shrink-0 text-[12px] font-extrabold tracking-tight">
                 Trooper<span className="text-brand-teal">Ping</span>
-                <span className="font-semibold text-zinc-300">
-                  {" · "}
-                  {status.startsWith("Could")
-                    ? status
-                    : subscribed
-                    ? "Pro Active"
-                    : nearbyCount > 0
-                      ? `${nearbyCount} trooper${
-                          nearbyCount === 1 ? "" : "s"
-                        } nearby · Unlock Pro`
-                      : activeCount > 0
-                        ? `${activeCount} trooper${
-                            activeCount === 1 ? "" : "s"
-                          } nearby · Unlock Pro`
-                        : "Unlock Pro"}
-                  {speedMph != null ? (
-                    <>
-                      {" · "}
-                      <span className={overLimit ? "text-red-400" : undefined}>
-                        {Math.round(speedMph)} mph
-                      </span>
-                    </>
-                  ) : (
-                    ""
-                  )}
-                </span>
               </span>
+              <span className="min-w-0 flex-1 truncate text-center text-[11px] font-semibold text-zinc-300">
+                {status.startsWith("Could")
+                  ? "Unavailable"
+                  : nearbyHeaderStatus(nearbyCount)}
+              </span>
+              {!subscribed && (
+                <span className="shrink-0 rounded-full bg-brand-magenta px-2 py-0.5 text-[10px] font-extrabold text-zinc-950">
+                  Pro
+                </span>
+              )}
             </button>
-            {postedLimitMph != null && !navLive && (
-              <SpeedLimitSign mph={postedLimitMph} compact />
-            )}
           </div>
-          <SocialProofPill stats={socialStats} />
+          {postedLimitMph != null && !navLive && (
+            <div className="mt-1.5 flex justify-end px-3">
+              <SpeedLimitSign mph={postedLimitMph} compact />
+            </div>
+          )}
           {toast && (
             <div className="mt-2 flex justify-center px-4 pointer-events-none">
               <div className="rounded-full bg-zinc-100 px-4 py-2 text-sm font-medium text-zinc-900 shadow-xl">
@@ -1773,7 +1844,8 @@ export default function TrooperPingApp() {
         !gps.tracking &&
         !pinDrop &&
         !searchOpen &&
-        !navLive && (
+        !navLive &&
+        !onboardingOpen && (
           <GpsPromptCard
             mode="enable"
             onEnable={requestLiveGps}
@@ -1981,8 +2053,10 @@ export default function TrooperPingApp() {
         !layersOpen &&
         !selectedPing &&
         !selectedCamera &&
+        !selectedEnforcement &&
         !selectedPlace &&
-        !streetSpot && (
+        !streetSpot &&
+        !onboardingOpen && (
         <MapSearchDock
           searchOpen={searchOpen}
           onSearchOpen={setSearchOpen}
@@ -2034,13 +2108,42 @@ export default function TrooperPingApp() {
         }}
         onPickCamera={flyToCamera}
         cameraCredits={cameraCredits}
+        showEnforcementCameras={showEnforcementCameras}
+        enforcementCount={enforcementCameras.length}
+        onToggleEnforcementCameras={() => {
+          setShowEnforcementCameras((on) => {
+            const next = !on;
+            try {
+              window.localStorage.setItem(
+                "trooperping_enforcement_cameras",
+                next ? "1" : "0"
+              );
+            } catch {
+              /* private mode */
+            }
+            if (!next) setEnforcementCameras([]);
+            else {
+              lastEnforcementViewport.current = "";
+              const pos = userPosRef.current || centerRef.current;
+              void fetchEnforcementCameras({
+                minLat: pos.lat - 0.35,
+                maxLat: pos.lat + 0.35,
+                minLng: pos.lng - 0.35,
+                maxLng: pos.lng + 0.35,
+                lat: pos.lat,
+                lng: pos.lng,
+              });
+            }
+            return next;
+          });
+        }}
         voiceEnabled={proximity.voiceEnabled}
         onToggleVoice={proximity.toggleVoice}
         subscribed={subscribed}
         stripeSubscribed={stripeSubscribed}
         grantExpiresAt={grantExpiresAt}
-        nearbyCount={nearbyCount > 0 ? nearbyCount : activeCount}
-        pings={subscribed ? pings : []}
+        nearbyCount={nearbyCount}
+        pings={pings}
         origin={origin}
         onPickPing={flyToPing}
         onSubscribe={() => {
@@ -2087,20 +2190,46 @@ export default function TrooperPingApp() {
         }}
       />
 
-      {!pinDrop && !navOpen && (selectedPing || selectedCamera) && (
+      {!pinDrop &&
+        !navOpen &&
+        (selectedPing || selectedCamera || selectedEnforcement) && (
         <FeatureCard
           ping={selectedPing}
           camera={selectedCamera}
+          enforcement={selectedEnforcement}
           distanceKm={selectedDistance}
           onClose={() => {
             setSelectedPing(null);
             setSelectedCamera(null);
+            setSelectedEnforcement(null);
             setSelectedPlace(null);
             setStreetSpot(null);
           }}
           onFlag={handleFlag}
         />
       )}
+
+      {!subscribed &&
+        meLoaded &&
+        !navLive &&
+        !pinDrop &&
+        !onboardingOpen && (
+          <DelayedPingsBanner onGoPro={() => setPaywallOpen(true)} />
+        )}
+
+      {onboardingOpen &&
+        shouldShowOnboarding({
+          completed: false,
+          navigating: navLive,
+        }) && (
+          <OnboardingFlow
+            trialDays={trialDays}
+            trialAlreadyUsed={trialAlreadyUsed}
+            onSkip={() => finishOnboarding(false)}
+            onEnableLocation={() => finishOnboarding(true)}
+            onMaybeLater={() => finishOnboarding(false)}
+          />
+        )}
 
       {!pinDrop && !navOpen && streetSpot && !selectedPlace && (
         <StreetViewCard

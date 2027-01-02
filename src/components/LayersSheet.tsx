@@ -20,6 +20,7 @@ import {
   Box,
   Camera as CameraIcon,
   Map,
+  ScanSearch,
   Share2,
   Shield,
   Star,
@@ -45,6 +46,9 @@ interface LayersSheetProps {
   onNearbyCams: () => void;
   onPickCamera: (camera: Camera) => void;
   cameraCredits: string[];
+  showEnforcementCameras: boolean;
+  enforcementCount: number;
+  onToggleEnforcementCameras: () => void;
   voiceEnabled: boolean;
   onToggleVoice: () => void;
   subscribed: boolean;
@@ -100,6 +104,9 @@ export default function LayersSheet({
   onNearbyCams,
   onPickCamera,
   cameraCredits,
+  showEnforcementCameras,
+  enforcementCount,
+  onToggleEnforcementCameras,
   voiceEnabled,
   onToggleVoice,
   subscribed,
@@ -283,6 +290,37 @@ export default function LayersSheet({
               )}
             </section>
 
+            <section className="rounded-[20px] border border-white/10 bg-black/20 p-3">
+              <div className="flex items-start gap-3">
+                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-amber-400/20 text-amber-200">
+                  <ScanSearch size={22} strokeWidth={2} aria-hidden />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-extrabold">Speed & red-light cameras</p>
+                  <p className="text-[12px] leading-snug text-zinc-400">
+                    Fixed enforcement cameras from OpenStreetMap. Not trooper reports.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={onToggleEnforcementCameras}
+                  className={`shrink-0 rounded-full px-3 py-2 text-[12px] font-extrabold ${
+                    showEnforcementCameras
+                      ? "bg-brand-teal text-zinc-950"
+                      : "bg-white/10 text-zinc-100"
+                  }`}
+                >
+                  {showEnforcementCameras ? "On" : "Off"}
+                </button>
+              </div>
+              {showEnforcementCameras && (
+                <p className="mt-2 text-[11px] text-zinc-400">
+                  {enforcementCount} camera{enforcementCount === 1 ? "" : "s"} in view
+                  · © OpenStreetMap contributors
+                </p>
+              )}
+            </section>
+
             <HeatmapLayersControl
               enabled={heatmapEnabled}
               loading={heatmapLoading}
@@ -429,7 +467,7 @@ export default function LayersSheet({
                   <p className="text-[12px] leading-snug text-zinc-400">
                     {subscribed
                       ? "Live trooper and speed-check reports"
-                      : "Counts stay visible on Lite; pins need Pro"}
+                      : "Lite sees reports 15+ min late; live pins need Pro"}
                   </p>
                 </div>
               </div>
@@ -437,10 +475,13 @@ export default function LayersSheet({
                 <div className="rounded-2xl bg-white/10 px-3 py-3 text-center">
                   <p className="text-sm font-extrabold">
                     {nearbyCount > 0
-                      ? `${nearbyCount} active trooper${
+                      ? `${nearbyCount} trooper${
                           nearbyCount === 1 ? "" : "s"
-                        } near you`
-                      : "Live trooper locations are a Pro feature"}
+                        } nearby`
+                      : "No trooper reports nearby — be the first to ping"}
+                  </p>
+                  <p className="mt-1 text-[12px] text-zinc-400">
+                    You&apos;re seeing reports 15+ min late
                   </p>
                   <button
                     type="button"
@@ -451,13 +492,12 @@ export default function LayersSheet({
                   </button>
                 </div>
               )}
-              {subscribed && sortedPings.length === 0 && (
+              {sortedPings.length === 0 && subscribed && (
                 <p className="px-1 py-2 text-center text-sm text-zinc-400">
                   No nearby pings right now
                 </p>
               )}
-              {subscribed &&
-                sortedPings.map((ping) => {
+              {sortedPings.map((ping) => {
                   const dist = origin
                     ? distanceKm(origin.lat, origin.lng, ping.lat, ping.lng)
                     : null;
@@ -473,7 +513,7 @@ export default function LayersSheet({
                           {pingTypeLabel(ping.type)}
                         </span>
                         <span className="text-[11px] text-zinc-400">
-                          {ageLabel(pingFreshnessAt(ping))}
+                          {ping.delayed ? "15+ min ago" : ageLabel(pingFreshnessAt(ping))}
                           {ping.anonymous ? " · anon" : ""}
                         </span>
                       </span>

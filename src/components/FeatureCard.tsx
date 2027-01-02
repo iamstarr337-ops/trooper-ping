@@ -1,6 +1,13 @@
 "use client";
 
 import type { Camera } from "@/lib/cameras/types";
+import type { EnforcementCamera } from "@/lib/enforcementCameras";
+
+function enforcementKindLabel(kind: EnforcementCamera["kind"]): string {
+  if (kind === "red_light") return "Red-light camera";
+  if (kind === "school_zone") return "School-zone speed camera";
+  return "Speed camera";
+}
 import { pingFreshnessAt, pingTypeLabel, type Ping } from "@/lib/types";
 import type { PlaceResult } from "@/lib/places";
 import { formatDistanceMiles } from "@/lib/places";
@@ -18,6 +25,7 @@ function ageLabel(createdAt: string): string {
 interface FeatureCardProps {
   ping?: Ping | null;
   camera?: Camera | null;
+  enforcement?: EnforcementCamera | null;
   place?: PlaceResult | null;
   distanceKm?: number | null;
   onClose: () => void;
@@ -28,13 +36,14 @@ interface FeatureCardProps {
 export default function FeatureCard({
   ping,
   camera,
+  enforcement,
   place,
   distanceKm,
   onClose,
   onFlag,
   onDirections,
 }: FeatureCardProps) {
-  if (!ping && !camera && !place) return null;
+  if (!ping && !camera && !place && !enforcement) return null;
 
   return (
     <div className="pointer-events-none absolute inset-x-0 bottom-0 z-40 flex justify-center px-3 pb-[calc(var(--tp-sheet-collapsed)+var(--tp-safe-bottom)+8px)]">
@@ -54,9 +63,26 @@ export default function FeatureCard({
                   {pingTypeLabel(ping.type)}
                 </h2>
                 <p className="text-xs text-zinc-400">
-                  {ageLabel(pingFreshnessAt(ping))}
+                  {ping.delayed ? "15+ min ago" : ageLabel(pingFreshnessAt(ping))}
                   {ping.anonymous ? " · anon" : ""}
                   {distanceKm != null ? ` · ${formatDistanceMiles(distanceKm)}` : ""}
+                </p>
+              </>
+            )}
+            {enforcement && (
+              <>
+                <p className="text-[11px] font-bold uppercase tracking-wider text-amber-300">
+                  {enforcementKindLabel(enforcement.kind)}
+                </p>
+                <h2 className="text-lg font-extrabold tracking-tight leading-snug">
+                  {enforcement.name}
+                </h2>
+                <p className="text-xs text-zinc-400">
+                  {enforcement.source}
+                  {distanceKm != null ? ` · ${formatDistanceMiles(distanceKm)}` : ""}
+                </p>
+                <p className="mt-1 text-[11px] text-zinc-500">
+                  {enforcement.attribution || "© OpenStreetMap contributors"}
                 </p>
               </>
             )}
